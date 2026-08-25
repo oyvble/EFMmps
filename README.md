@@ -43,7 +43,7 @@ samples1 = samples[1] #use only 1 replicate
 
 #Set common settings for all markers:
 NOC = 2
-AT = 60 #put 60 to remove alleles in one replicate but not the other
+AT = 60
 pC = 0.05
 lam = 0.01
 fst = 0.02
