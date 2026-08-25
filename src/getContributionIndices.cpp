@@ -4,6 +4,32 @@
 #include <RcppArmadillo.h> //necessary for functions find, intercept
 using namespace arma;
 
+
+uvec getContributionIndicesSNP(size_t genotypeCombinationIndex, int numberOfContributorIterations,  Mat<uword> outG1allele, 
+	size_t numberOfGenotypes, uvec contributionIndices, Col<int> contributorPower ) {
+	
+	//Rcpp::Rcout << outG1allele << "-----------\n";  
+	int genoIdx; //used to indicate genotype index
+    uword alleleIndex1; //used as help variable
+  
+    int genotypePower = 1;
+	for(int contributorIndex=0; contributorIndex < numberOfContributorIterations; contributorIndex++) { //loop over all contributors		
+		genoIdx =  (genotypeCombinationIndex/genotypePower) % numberOfGenotypes; // //get genotype for partifular contributor
+		urowvec alleleIndices = outG1allele.row(genoIdx);  //alleleIndices are index for alleles in a genotype
+		//Rcpp::Rcout << alleleIndices << "\n";
+		
+		//THIS IS INNER FUNCTION (updateContributionCombinationIndices)
+		for(int aind=0; aind<2; aind++) {			
+		  alleleIndex1 = alleleIndices(aind);
+		  contributionIndices[alleleIndex1] += contributorPower[contributorIndex];
+		}
+		genotypePower *= numberOfGenotypes;
+	 }
+  
+  return contributionIndices;	
+}
+
+
 uvec getContributionIndices(size_t genotypeCombinationIndex, int numberOfContributorIterations,  Mat<uword> outG1allele, int alleleIndexOfDropouts, 
 	int numStutterModels, int *BWto, int *FWto, size_t numberOfGenotypes, uvec contributionIndices, Col<int> contributorPower ) {
 	

@@ -20,12 +20,12 @@
 #' @param normalize Whether normalization should be applied or not. Default is FALSE.
 #' @param adjFragQallele Indicate whether fragmenth length of Q-allele is based on averaged weighted with frequencies
 #' @param dynThresh Possible to specify a dynamic threshold (also called fractional)
-#' @param SNPmodule Whether SNP module should be applied (dynThresh differs)
+#' @param useDynMax Whether maximum is used for Dynamic threshold
 #' @return ret A list of data input to call the C++ code with
 #' @export 
 
 prepareC = function(nC,samples,popFreq, refData, condOrder, knownRef, kit,BWS,FWS,
-                 AT,pC,lambda,fst,knownRel,ibd, minF,normalize, adjFragQallele, dynThresh=0, SNPmodule=FALSE) {
+                 AT,pC,lambda,fst,knownRel,ibd, minF,normalize, adjFragQallele, dynThresh=0, useDynMax=TRUE) {
   Qallele = "99" #substitution name for Q-alleels (non observed alleles)
   LUSsymbol="_" #a character symbol used to separate repeatunit and LUS.
   MPSsymbol = ":" #Added in version 3.1.0. Used for extracting CE for MPS strings. Example is "10:[ATCG]10".
@@ -152,7 +152,7 @@ prepareC = function(nC,samples,popFreq, refData, condOrder, knownRef, kit,BWS,FW
         locDat = samples[[rep]][[loc]] #obtain locus data
         if(length(locDat$adata)>0) { #only used if having data
           if(dynThresh>0) {
-            comparedVal = ifelse(SNPmodule, sum(locDat$hdata),max(locDat$hdata) ) #use SUM if SNP and MAX otherwise
+            comparedVal = ifelse(useDynMax,max(locDat$hdata),sum(locDat$hdata) ) #whether to use max or sum
             ATrep = max(ATrep, floor(dynThresh*comparedVal)) #possibly update the AT depending on dynThresh
           } 
           alleles = locDat$adata[locDat$hdata>=ATrep] #obtain alleles satisfying the threshold

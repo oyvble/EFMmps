@@ -5,15 +5,16 @@
 \title{estimateMAE}
 \usage{
 estimateMAE(
-  samples,
+  samples = NULL,
   kit = NULL,
-  useEmpirical = FALSE,
+  useEmpirical = TRUE,
   imputeDropout = NULL,
   omega_max = 0.5,
   options = list(num_samples = 10000, maxIter = 1000, stepBatch = 50, stopTol = 0.001),
   verbose = FALSE,
   seed = NULL,
-  MAEshrink = 0
+  MAEshrink = 0,
+  sumY = NULL
 )
 }
 \arguments{
@@ -34,6 +35,8 @@ estimateMAE(
 \item{seed}{set seed for reproducibility}
 
 \item{MAEshrink}{Shrinkage value to the empirical method}
+
+\item{sumY}{Sum reads per marker (can be given optionally)}
 }
 \value{
 Estimated MAE (based on MAP or posterior mean based on MC)

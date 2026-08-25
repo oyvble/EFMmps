@@ -4,27 +4,20 @@
 \alias{deconvolve}
 \title{deconvolve}
 \usage{
-deconvolve(
-  mlefit,
-  alpha = 0.99,
-  maxlist = 1000,
-  signif = 4,
-  checkCalcs = FALSE
-)
+deconvolve(mlefit, alpha = 0.99, signif = 4, export = TRUE)
 }
 \arguments{
 \item{mlefit}{Fitted object using calcMLE/contLikMLE function.}
 
 \item{alpha}{Required sum of the listed posterior probabilities}
 
-\item{maxlist}{NOT IN USE}
-
 \item{signif}{Number of significant numbers}
 
-\item{checkCalcs}{NOT IN USE}
+\item{export}{Logical. If TRUE, returns formatted export tables. If FALSE, returns only sparse genotype/allele lists with zero probabilities removed.}
 }
 \value{
-ret A list(table1,table2,table3,table4,rankGi,rankG,pG) where rankG is the ranked genotypes with corresponding probabilities in pG. rankgGi is the same, but per marker. table1 is now empty (since joint results is not obtained). table2 uses rankGi to find marginal results for top-genotypes. table3 and table4 shows this marginalized on genotypes and alleles per contributor
+If export=TRUE: list(table1,table2,table3,table4,toprankGi,rankGi,deconvlistic,deconvlistica).
+  If export=FALSE: list(deconvlistic,deconvlistica).
 }
 \description{
 deconvolve ranks the set of the most conditional posterior probability of genotypes the STR DNA mixture given a fitted model under a hypothesis.

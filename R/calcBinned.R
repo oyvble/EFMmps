@@ -28,6 +28,7 @@
 #' @param adjQbp Indicate whether fragmenth length of Q-allele is based on averaged weighted with frequencies
 #' @param resttol Restriction tolerance used to restrict genotype outcome. 0=No restriction, 1=Full restriction.
 #' @param dynThresh Possible to specify a dynamic threshold (also called fractional)
+#' @param useDynMax Whether maximum is used for Dynamic threshold
 #' @param MAEmarker Marker amplification parameter (assumed fixed)
 #' @param nBins Number of bins of separate mle fit
 #' @param doDC Whether deconvolution should be applied
@@ -43,7 +44,7 @@
 
 calcBinned = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownRef = NULL, kit=NULL,DEG=FALSE,BWS=FALSE,FWS=FALSE,
                    AT=50,pC=0.05,lambda=0.01,fst=0,knownRel=NULL,ibd=NULL,minF=NULL,normalize=TRUE,steptol = 1e-4,nDone=3,
-                   verbose=FALSE,priorBWS=NULL,priorFWS=NULL, maxThreads=0, adjQbp = FALSE, resttol=1e-6, dynThresh=0, MAEmarker=NULL, 
+                   verbose=FALSE,priorBWS=NULL,priorFWS=NULL, maxThreads=0, adjQbp = FALSE, resttol=1e-6, dynThresh=0, useDynMax=TRUE, MAEmarker=NULL, 
                    nBins=10, doDC=TRUE,keepMLE=TRUE,  SNPmodule = FALSE) {
   
 
@@ -94,7 +95,7 @@ calcBinned = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownR
                     kit=kit,DEG=DEG,BWS=BWS,FWS=FWS,AT=AT,pC=pC,lambda=lambda,fst=fst,
                     knownRel=knownRel,ibd=ibd,minF=minF,normalize=normalize,
                     steptol=steptol,nDone=nDone, verbose=verbose,priorBWS=priorBWS,priorFWS=priorFWS, 
-                    maxThreads=maxThreads, adjQbp=adjQbp, resttol=resttol, dynThresh=dynThresh, MAEmarker=MAEmarker,SNPmodule=SNPmodule)
+                    maxThreads=maxThreads, adjQbp=adjQbp, resttol=resttol, dynThresh=dynThresh, useDynMax=useDynMax, MAEmarker=MAEmarker,SNPmodule=SNPmodule)
       
       if(keepMLE) mleList[[bin]] = mle #store model fit
       thetahat = mle$fit$thetahat2 #extract estimates

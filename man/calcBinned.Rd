@@ -32,6 +32,7 @@ calcBinned(
   adjQbp = FALSE,
   resttol = 1e-06,
   dynThresh = 0,
+  useDynMax = TRUE,
   MAEmarker = NULL,
   nBins = 10,
   doDC = TRUE,
@@ -93,6 +94,8 @@ calcBinned(
 \item{resttol}{Restriction tolerance used to restrict genotype outcome. 0=No restriction, 1=Full restriction.}
 
 \item{dynThresh}{Possible to specify a dynamic threshold (also called fractional)}
+
+\item{useDynMax}{Whether maximum is used for Dynamic threshold}
 
 \item{MAEmarker}{Marker amplification parameter (assumed fixed)}
 

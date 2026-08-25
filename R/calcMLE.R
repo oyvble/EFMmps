@@ -1,67 +1,20 @@
-#' @title calcMLE
-#' @author Oyvind Bleka
-#' @description Optimizes the likelihood function (MLE)
-#' @param nC Number of contributors in model.
-#' @param samples A list of samples (evidence) with structure [[samplename]][[locus]] = list(adata,...)
-#' @param popFreq A list of allele frequencies for a given population.
-#' @param refData Reference objects has locus-list element with a list element 'r' which contains a 2 long vector with alleles for each references.
-#' @param condOrder Specify conditioning references from refData (must be consistent order). For instance condOrder=(0,2,1,0) means that we restrict the model such that Ref2 and Ref3 are respectively conditioned as 2. contributor and 1. contributor in the model. 
-#' @param knownRef Specify known non-contributing references from refData (index). For instance knownRef=(1,2) means that reference 1 and 2 is known non-contributor in the hypothesis. This affectes coancestry correction.
-#' @param kit shortname of kit: Obtained from getKit()
-#' @param DEG Boolean of whether Degradation model should be used
-#' @param BWS Boolean of whether back-stutter model should be used
-#' @param FWS Boolean of whether for-stutter model should be used
-#' @param AT The analytical threshold given. Used when considering probability of allele drop-outs.
-#' @param pC A numeric for allele drop-in probability. Default is 0.
-#' @param lambda Parameter in modeled peak height shifted exponential model. Default is 0.
-#' @param fst is the coancestry coeffecient. Default is 0.
-#' @param knownRel gives the index of the reference which the 1st unknown is related to.
-#' @param ibd the identical by decent coefficients of the relationship (specifies the type of relationship)
-#' @param minF The freq value included for new alleles (new alleles as potential stutters will have 0). Default NULL is using min.observed in popFreq.
-#' @param normalize Whether normalization should be applied or not. Default is FALSE.
-#' @param steptol Argument used in the nlm function for faster return from the optimization (tradeoff is lower accuracy).
-#' @param nDone Number of optimizations required providing equivalent results (same logLik value obtained)
-#' @param verbose Whether to print progress of optimization
-#' @param priorBWS Prior function for BWS-parameter. Flat prior on [0,1] is default.
-#' @param priorFWS Prior function for FWS-parameter. Flat prior on [0,1] is default.
-#' @param maxThreads Maximum number of threads to be executed by the parallelization
-#' @param adjQbp Indicate whether fragmenth length of Q-allele is based on averaged weighted with frequencies
-#' @param resttol Restriction tolerance used to restrict genotype outcome. 0=No restriction, 1=Full restriction.
-#' @param dynThresh Possible to specify a dynamic threshold (also called fractional)
-#' @param MAEmarker Marker amplification parameter (assumed fixed)
-#' @param SNPmodule Whether SNP module should be applied (dynThresh/parallelization differs)
-#' @param hyppar_sigma Hyperparameter of sigma (must be 3 elements long)
-#' @return Fitted maximum likelihood object 
-#' @export 
-#' @examples
-#' \dontrun{
-#' kit = "ESX17"
-#' AT = 50 #analytical threshold
-#' sep0 = .Platform$file.sep
-#' popfn = paste(path.package("euroformix"),"FreqDatabases",paste0(kit,"_Norway.csv"),sep=sep0)
-#' evidfn = paste(path.package("euroformix"),"examples",paste0(kit,"_3p.csv"),sep=sep0)
-#' reffn = paste(path.package("euroformix"),"examples",paste0(kit,"_refs.csv"),sep=sep0)
-#' popFreq = freqImport(popfn)[[1]] #population frequencies
-#' samples = sample_tableToList(tableReader(evidfn)) #evidence samples
-#' refData = sample_tableToList(tableReader(reffn)) #reference sample
-#' plotEPG2(samples,kit,refData,AT)
-#' condOrder = c(1,2,0) #assuming C1=ref1,C2=ref2
-#' mlefit = contLikMLE(3,samples,popFreq,refData,condOrder,kit=kit)
-#' plotTopEPG2(mlefit)
-#' }
-
 
 #nC=NOC;refData=NULL; condOrder=NULL; knownRef=NULL; knownRel=NULL;ibd=NULL;minF=NULL;normalize=TRUE;adjQbp=FALSE;dynThresh=0;SNPmodule=FALSE;maxThreads=0;priorBWS=NULL; priorFWS=NULL;resttol=0;nDone=3
-calcMLE = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownRef = NULL, kit=NULL,DEG=TRUE,BWS=TRUE,FWS=TRUE,
+calcMLE = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownRef = NULL, kit=NULL,DEG=FALSE,BWS=FALSE,FWS=FALSE,
   AT=50,pC=0.05,lambda=0.01,fst=0,knownRel=NULL,ibd=NULL,minF=NULL,normalize=TRUE,steptol = 1e-4,nDone=3,verbose=FALSE,
   priorBWS=NULL,priorFWS=NULL, maxThreads=0, adjQbp = FALSE, resttol=1e-6,
-  dynThresh=0, MAEmarker=NULL, SNPmodule = FALSE, hyppar_sigma=NULL) {
+  dynThresh=0, useDynMax=TRUE, MAEmarker=NULL, SNPmodule = FALSE, hyppar_sigma=NULL) {
 
   if(!is.null(hyppar_sigma) && length(hyppar_sigma)!=3) stop("hyppar_sigma must be exact length=3")
   start_time <- Sys.time()
 
   #Preparing variables to fill into C++ structure
-  c = prepareC(nC,samples,popFreq, refData, condOrder, knownRef, kit,BWS,FWS,AT,pC,lambda,fst,knownRel,ibd,minF,normalize, adjQbp, dynThresh,SNPmodule)
+  if(SNPmodule) {
+    c = prepareC_SNP(nC,samples,popFreq, refData, condOrder, knownRef,AT,pC,lambda,fst,knownRel,ibd,dynThresh)
+  } else {
+    c = prepareC(nC,samples,popFreq, refData, condOrder, knownRef, kit,BWS,FWS,AT,pC,lambda,fst,knownRel,ibd,minF,normalize, adjQbp, dynThresh,useDynMax)
+  }
+  c$SNPmodule = SNPmodule
   if(DEG && !c$useDEG) {
     print("Degradation had to be turned off since kitinfo was not found for selected kit.")
     DEG = FALSE
@@ -69,28 +22,12 @@ calcMLE = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownRef 
   modTypes = setNames(c(DEG,BWS,FWS),c("DEG","BWS","FWS")) #obtain model types
   c$modTypes = modTypes #also store in c object
   c$maxThreads = as.integer(maxThreads) #stored only here
-    
-  #Prefitting data based on the model for sum of the peak heights  to find proper startvalues for MLE 
-  sumY <- meanbp <- rep(NA,c$nMarkers)
-  startind1 = 0 #start index (no reps)
-  startindR = 0 #start index (all reps)
-  for(i in seq_len(c$nMarkers)) { #for each marker
-    nAreps = c$nAlleles[i]*c$nRepMarkers[i] #number of alleles over all reps
-    ind1 = startind1 + c(1:c$nAlleles[i]) #obtain index of PH vector to use
-    indR = startindR + c(1:nAreps) #obtain index of PH vector to use
-    sumY[i] <- sum(c$peaks[indR])/c$nRepMarkers[i] #take sum of the peak heights (average over number of reps)
-    meanbp[i] <- mean(c$basepair[ind1]) #take sum of the peak heights
-    startind1 =  tail(ind1,1)
-    startindR =  tail(indR,1)
-  }
+  c$nU = nC-sum(condOrder>0)  #obtain number of unknowns (also stored in c++ object)
+
  # plot(meanbp,sumY)
-  ncond = sum(condOrder>0) #numbers to conidtion on
-  c$nU = nC-ncond #obtain number of unknowns (also store in c object)
-  np = (nC+1) + DEG + BWS + FWS  #obtain number of parameters
-  if(!DEG) meanbp = NULL
+   
   #obtain expected startpoints of (PHexp,PHvar,DegSlope)
-  th0 <- fitgammamodel(y=sumY,x=meanbp,niter=10,delta=1,offset=0,scale=1) 
-  thetaPresearch = th0
+  thetaPresearch = fitStartValues(c,DEG)
   thetaPresearch[2] = max(thetaPresearch[2],0.2) #use minimum 0.2 in PHvar in presearch
   if(!DEG) thetaPresearch = c(thetaPresearch,1)
 
@@ -184,6 +121,7 @@ calcMLE = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownRef 
   }
   
   #Evaluate one time to get timer:
+  np = (nC+1) + DEG + BWS + FWS  #obtain number of parameters
   maxIterProgress = (np-2)*100 #maximum iterations in progressbar
   logLiks = bestPreSearchParams[,ncol(bestPreSearchParams)]
   maxIdx = which.max(logLiks)
@@ -300,36 +238,29 @@ calcMLE = function(nC,samples,popFreq, refData=NULL, condOrder = NULL, knownRef 
 
     #2) Obtain marginal probs of deconvolved profiles
     if(any(c$nUnknowns>0)) {
-      DClist = obj$calcMargDC();   
-      #sum(DClist[[1]]) # 8.711177e-13
-      for(markerIdx in seq_along(DClist)) {
-        DClist[[markerIdx]] = DClist[[markerIdx]]/rowSums(DClist[[markerIdx]]) #normalize
-        #rownames(DClist[[m]]) = paste0("U",1:)
-        genos = c$genoList[[markerIdx]] #obtain genotypes
-        colnames(DClist[[markerIdx]]) = paste0(genos[,1],"/",genos[,2])
-        if(c$nUnknowns[markerIdx]>0) rownames(DClist[[markerIdx]]) = paste0("U",seq_len(c$nUnknowns[markerIdx]))
+      DClist = obj$calcMargDC(); #OBTAIN DC RESULTS FROM C++ code
+      sep = "/" #separator
+      genoList <- c$genoList
+      missesGenoList = is.null(genoList) #indicator of using SNP-module
+      genoNames  <- NULL
+      if(missesGenoList) { #Prepare genotype names (vectorized)
+        hetGenoNames = matrix(c$alleleNames,nrow=2)
+        genoNames = cbind(paste0(hetGenoNames[1,],sep,hetGenoNames[1,]), #A/A
+                          paste0(hetGenoNames[1,],sep,hetGenoNames[2,]), #A/B
+                          paste0(hetGenoNames[2,],sep,hetGenoNames[2,])) #B/B
       }
-      names(DClist) = c$markerNames
-    }
-    #3) Obtain model validation
-    validList = obj$calcValidMLE(); 
-    for(markerIdx in seq_along(validList)) {
-      UaPH = validList[[markerIdx]][1,]
-      UaMAX = validList[[markerIdx]][2,]
-      cumprobi = UaPH/UaMAX #obtaining cumulative probs for marker
-      
-      tableTemp = NULL #store in table
-      for(aind in seq_len(c$nAlleles[markerIdx])) { #for each allele
-        for(rind in seq_len(c$nRepMarkers[markerIdx])) { #for each replicate 
-          cind = c$startIndMarker_nAllelesReps[markerIdx] + (aind-1)*c$nRepMarkers[markerIdx] + rind #get replicate-index
-          alleleName  = c$alleleNames[aind + c$startIndMarker_nAlleles[markerIdx]] #obtain allele name
-          newrow = data.frame( Marker=c$markerNames[markerIdx], Sample=c$repNames[ rind ], Allele=alleleName, Height=c$peaks[cind])
-          tableTemp = rbind(tableTemp, newrow)
+      nUnknowns  <- c$nUnknowns
+      for(markerIdx in seq_along(DClist)) { #this is still fast if few operations
+        #  markerIdx = 2
+        DClist[[markerIdx]] = DClist[[markerIdx]]/rowSums(DClist[[markerIdx]]) #normalize
+        if(missesGenoList) { 
+          colnames(DClist[[markerIdx]]) = genoNames[markerIdx,] #insert directly
+        } else {
+          genos = c$genoList[[markerIdx]] #obtain genotypes
+          colnames(DClist[[markerIdx]]) = paste0(genos[,1],sep,genos[,2])
         }
       }
-      tableTemp$ProbObs=as.numeric(cumprobi)
-      tableTemp = tableTemp[tableTemp$Height>0,,drop=FALSE] #dont include dropouts
-      validTable = rbind(validTable, tableTemp)
+      names(DClist) = c$markerNames
     }
   } #end if not valid optim
   

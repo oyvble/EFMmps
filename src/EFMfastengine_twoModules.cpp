@@ -13,6 +13,7 @@
 #include "genoProbFuns.h" //helpfunction for genotype probs
 using namespace std;
 using namespace arma;
+using namespace Rcpp; //for using NumericVector
 
 class EFMmarker_MPS { //Each marker is treated separately
 	private: 
@@ -68,10 +69,11 @@ class EFMmarker_MPS { //Each marker is treated separately
 	size_t m_nJointCombFULL; //full genotype outcome (nGeno1p^m_NOU)
 	uvec m_contributionIndicesConditionedKnowns; //(numberOfModeledAlleles+nPotentialStutter); //this is the lookup indices to return
 
-	EFMmarker_MPS(int markerIndex, int NumReps, int NumAlleles, int startIndMarker_nAlleles, int startIndMarker_nAllelesReps, vector<double> peaksLong, vector<double> freqsLong, vector<double> dropLong, 
-		double nTypedLong, vector<double> maTypedLong, vector<int> BWtoLong, vector<int> FWtoLong, 
-		int NumPotStutters, int startIndMarkerTot, int QalleleIndex, double pC, double fst, double *ATreps, double lambda,
-		int NOK, vector<int> GindKnownLong, int relGindLong, vector<double> ibdLong, umat triAlleles) {
+	EFMmarker_MPS(int markerIndex, int NumReps, int NumAlleles, int startIndMarker_nAlleles, int startIndMarker_nAllelesReps, 
+		const NumericVector& peaksLong, const NumericVector& freqsLong, const NumericVector& dropLong, 
+		double nTypedLong, const NumericVector& maTypedLong, const IntegerVector& BWtoLong, const IntegerVector& FWtoLong, 
+		int NumPotStutters, int startIndMarkerTot, int QalleleIndex, double pC, double fst, const double *ATreps, double lambda,
+		int NOK, const IntegerVector& GindKnownLong, int relGindLong, vector<double> ibdLong, umat triAlleles) {
 
 		//Gprob = *Gprob1U; //set genotype probability of 1st unknown
 		m_NumReps = NumReps; //set number of replicates
@@ -328,7 +330,7 @@ class EFMmarker_MPS { //Each marker is treated separately
 				marginalGenoWeightsUnknowns(contributorIndex,genoIdx) = sumVector[genoIdx*m_NOU + contributorIndex];
 			}
 		}
-		return(marginalGenoWeightsUnknowns);
+		return marginalGenoWeightsUnknowns;
 	}				
 
 	//THIS IS A NEW FUNCTION FOR MAKING VALIDATION FAST 
@@ -441,7 +443,7 @@ class EFMmarker_MPS { //Each marker is treated separately
 				UaCum(1,insIdx) = sumVector[insIdx + m_NumAlleles*m_NumReps];
 			}
 		}		
-		return(UaCum);
+		return UaCum;
 	}			
 };
 
@@ -450,22 +452,22 @@ class EFMclass_MPS : public EFMbase {
 	private: 
 	int m_NumMarkers; //number of markers to traverse
 	int m_NOC; //number of contributors
-	vector<EFMmarker_MPS> EFMmarkerv; //note the type <EFMmarker> and not <*EFMmarker>
-	
+	vector<unique_ptr<EFMmarker_MPS>> EFMmarkerv;
+		
 	//store full vectors of data also here (used for rapid evidWeigh calculations)
-	vector<double>  m_PeaksLong;	
-	vector<int> 	m_BWfromLong;
-	vector<int> 	m_FWfromLong;				
-	vector<int> 	m_BWtoLong; //used to recognize if stutters are given away
-	vector<int>		m_startIndMarker_nAlleles; //only ordinary alleles (not Potential stutters)
-	vector<int>		m_startIndMarker_nReps; //used to find start position a vector across multiple replicates for each marker
-	vector<int>		m_NumPotStutters;
-	vector<int>		m_startIndMarker_nAllelesTot;
-	vector<int>		m_startIndMarker_nAllelesReps;
-	vector<int>		m_NumAlleles;
-	vector<int>		m_NumRepsMarkers;
+	NumericVector   m_PeaksLong;	
+	IntegerVector 	m_BWfromLong;
+	IntegerVector	m_FWfromLong;				
+	IntegerVector 	m_BWtoLong; //used to recognize if stutters are given away
+	IntegerVector	m_startIndMarker_nAlleles; //only ordinary alleles (not Potential stutters)
+	IntegerVector	m_startIndMarker_nReps; //used to find start position a vector across multiple replicates for each marker
+	IntegerVector	m_NumPotStutters;
+	IntegerVector	m_startIndMarker_nAllelesTot;
+	IntegerVector	m_startIndMarker_nAllelesReps;
+	IntegerVector	m_NumAlleles;
+	IntegerVector	m_NumRepsMarkers;
+	NumericVector	m_ATreps;
 	Row<double> 	m_basepairLong;
-	vector<double>	m_ATreps;
 
 	//helpvariables:
 	int m_TotalNumAllelesPS; //total number of alleles (including potential stutters)
@@ -495,17 +497,17 @@ class EFMclass_MPS : public EFMbase {
 	double restrictGenos(double restGenoThresh) { 		
 		#pragma omp parallel for //Parallel restriction per marker
 		for(int m=0; m<m_NumMarkers; m++) {
-			(EFMmarkerv[m]).restrictGenosMarker(restGenoThresh); //perform restriction per marker
+			EFMmarkerv[m]->restrictGenosMarker(restGenoThresh); //perform restriction per marker
 		}
 
 		//Last: counting up number genotypes to travers (RESTRICTED VS FULL)
 		double nJointCombREST = 0; //NB: Note the convertion to double to overcome potential overflow
 		double nJointCombFULL = 0;
 		for(int m=0; m<m_NumMarkers; m++) {
-			nJointCombREST += (EFMmarkerv[m]).m_nJointCombREST;  //add up
-			nJointCombFULL += (EFMmarkerv[m]).m_nJointCombFULL;  //add up
+			nJointCombREST += EFMmarkerv[m]->m_nJointCombREST;  //add up
+			nJointCombFULL += EFMmarkerv[m]->m_nJointCombFULL;  //add up
 		}
-		return(nJointCombREST/nJointCombFULL); //return average proportion
+		return nJointCombREST/nJointCombFULL; //return average proportion
 	}
 
 	//This is the main function for calculating the EvidenceWeight matrix (done before joint genotype iterations)
@@ -620,9 +622,9 @@ class EFMclass_MPS : public EFMbase {
 			int toCol = m_startIndMarker_nAllelesTot[m+1] - 1;
 			//Rcpp::Rcout << "from=" << fromCol << " to=" << toCol << "\n";			
 			if(calcGenoWeights) {
-				this->m_loglikMarkers[m] = (EFMmarkerv[m]).calcGenoWeightsMarkerStoreMax(m_EvidWeights.cols(fromCol,toCol)); //insert marker information
+				this->m_loglikMarkers[m] = EFMmarkerv[m]->calcGenoWeightsMarkerStoreMax(m_EvidWeights.cols(fromCol,toCol)); //insert marker information
 			} else {
-				this->m_loglikMarkers[m] = (EFMmarkerv[m]).calcLogLikMarker(m_EvidWeights.cols(fromCol,toCol) ) ; //insert marker information
+				this->m_loglikMarkers[m] = EFMmarkerv[m]->calcLogLikMarker(m_EvidWeights.cols(fromCol,toCol) ) ; //insert marker information
 			}
 		}
 		return sum(m_loglikMarkers); //return joint result
@@ -635,7 +637,7 @@ class EFMclass_MPS : public EFMbase {
 		for(int m=0; m<m_NumMarkers; m++) {
 			int fromCol = m_startIndMarker_nAllelesTot[m];
 			int toCol = m_startIndMarker_nAllelesTot[m+1] - 1;
-			mat margDCmarker = (EFMmarkerv[m]).calcMargDCmarker(m_EvidWeights.cols(fromCol,toCol) ); //calculate for marker
+			mat margDCmarker = EFMmarkerv[m]->calcMargDCmarker(m_EvidWeights.cols(fromCol,toCol) ); //calculate for marker
 			retList[m] = margDCmarker; //insert matrix
 		}	
 		return retList;
@@ -649,7 +651,7 @@ class EFMclass_MPS : public EFMbase {
 			int fromCol = m_startIndMarker_nAllelesTot[m]; //note that this also includes potential stutters (tot)
 			int toCol = m_startIndMarker_nAllelesTot[m+1] - 1;
 			mat contrMatPerAlleleSub = m_contrMatPerAllele.cols(m_startIndMarker_nAlleles[m],m_startIndMarker_nAlleles[m+1] - 1); //make a copy of evidWeight
-			mat validMLEmarker = (EFMmarkerv[m]).calcValidMLEmarker(m_EvidWeights.cols(fromCol,toCol), contrMatPerAlleleSub, m_lookUpMat, m_modelValidParams, &(m_BWfromLong[fromCol]), &(m_FWfromLong[fromCol]) ); 
+			mat validMLEmarker = EFMmarkerv[m]->calcValidMLEmarker(m_EvidWeights.cols(fromCol,toCol), contrMatPerAlleleSub, m_lookUpMat, m_modelValidParams, &(m_BWfromLong[fromCol]), &(m_FWfromLong[fromCol]) ); 
 			retList[m] = validMLEmarker; //insert matrix
 		}
 		return retList;
@@ -737,31 +739,26 @@ class EFMclass_MPS : public EFMbase {
 		//EXECUTES PRE-CALCULATIONS FOR EACH MARKER (this is data specific)
 		for(int m=0; m<m_NumMarkers; m++) { 
 			//send marker specific 'number of stutter-model'
-			(EFMmarkerv[m]).prepareMarker(NOC, m_NumStutterModels[m],m_NumStutterModelsMAX); //Note: Also include max 
+			EFMmarkerv[m]->prepareMarker(NOC, m_NumStutterModels[m],m_NumStutterModelsMAX); //Note: Also include max 
 		}
 		//Rcpp::Rcout << m_EvidWeights << "\n";
 	}
 
 	//Constructor:
-	EFMclass_MPS(vector<int>  NumStutterModels, int NumMarkers, vector<int> NumRepsMarkers, vector<int> NumAlleles, vector<int> startIndMarker_nAlleles, vector<int> startIndMarker_nAllelesReps, 
-		vector<double> peaksLong, vector<double> freqsLong, vector<double> dropLong, 
-		vector<double> nTypedLong, vector<double> maTypedLong, vector<double> basepairLong, 
-		vector<int> BWfromLong, vector<int> FWfromLong, vector<int> BWtoLong, vector<int> FWtoLong,
-		vector<int> NumPotStutters, vector<int> startIndMarker_nAllelesTot, vector<int> QalleleIndex, vector<double> pC, vector<double> fst, vector<double> ATreps, vector<double> lambda,
-		int NOK, vector<int> GindKnownLong,  vector<int> relGindLong, vector<double> ibdLong, vector<int> triAlleles) {
+	EFMclass_MPS(vector<int>  NumStutterModels, int NumMarkers, const IntegerVector& NumRepsMarkers, const IntegerVector& NumAlleles, 
+		const IntegerVector& startIndMarker_nAlleles, const IntegerVector& startIndMarker_nAllelesReps, 
+		const NumericVector& peaksLong, const NumericVector& freqsLong, const NumericVector& dropLong, 
+		const NumericVector& nTypedLong, const NumericVector& maTypedLong, const NumericVector& basepairLong, 
+		const IntegerVector& BWfromLong, const IntegerVector& FWfromLong, const IntegerVector& BWtoLong, const IntegerVector& FWtoLong,
+		const IntegerVector& NumPotStutters, const IntegerVector& startIndMarker_nAllelesTot, const IntegerVector& QalleleIndex, 
+		const NumericVector& pC, const NumericVector& fst, const NumericVector& ATreps, const NumericVector& lambda,
+		int NOK, const IntegerVector& GindKnownLong,  const IntegerVector& relGindLong, vector<double> ibdLong, vector<int> triAlleles)				
+		 : m_PeaksLong(peaksLong), m_BWfromLong(BWfromLong), m_FWfromLong(FWfromLong), m_BWtoLong(BWtoLong),
+		 m_startIndMarker_nAlleles(startIndMarker_nAlleles), m_startIndMarker_nAllelesTot(startIndMarker_nAllelesTot), m_startIndMarker_nAllelesReps(startIndMarker_nAllelesReps),
+		 m_NumAlleles(NumAlleles), m_NumRepsMarkers(NumRepsMarkers), m_ATreps(ATreps) {		
 				
 		m_NumStutterModels = NumStutterModels;
 		m_NumMarkers = NumMarkers; 
-		m_NumAlleles = NumAlleles;
-		m_PeaksLong = peaksLong;
-		m_BWfromLong = BWfromLong;
-		m_FWfromLong = FWfromLong;
-	 	m_BWtoLong = BWtoLong;
-		m_startIndMarker_nAlleles = startIndMarker_nAlleles;
-		m_startIndMarker_nAllelesTot = startIndMarker_nAllelesTot;
-		m_startIndMarker_nAllelesReps = startIndMarker_nAllelesReps;
-		m_ATreps = ATreps;
-		m_NumRepsMarkers = NumRepsMarkers;
 		
 		//PREPARE allele lookup
 		int startIndMarker_nReps = 0; //used to indicate the position of where a new marker starts across the number of replicates per marker vector:	
@@ -818,14 +815,14 @@ class EFMclass_MPS : public EFMbase {
 		}
 			
 		//Prepare EFMmarker object
-		for(int m=0; m< NumMarkers; m++) {
-			EFMmarker_MPS *marker = new EFMmarker_MPS(m, NumRepsMarkers[m], NumAlleles[m], startIndMarker_nAlleles[m],startIndMarker_nAllelesReps[m], peaksLong, freqsLong, dropLong, nTypedLong[m], maTypedLong, BWtoLong, FWtoLong, NumPotStutters[m], startIndMarker_nAllelesTot[m], QalleleIndex[m], pC[m], fst[m], &(ATreps[m_startIndMarker_nReps[m]]), lambda[m], NOK, GindKnownLong,  relGindLong[m], ibdLong, triAllelesPerMarker[m]); //prepare new marker
-			EFMmarkerv.push_back(*marker); //insert marker information to vector (push back gives correct marker order)			
-		}
-		
-		
+		EFMmarkerv.resize(m_NumMarkers);
+		for(int m=0; m< NumMarkers; m++) {			
+			EFMmarkerv[m] = make_unique<EFMmarker_MPS>(m, NumRepsMarkers[m], NumAlleles[m], startIndMarker_nAlleles[m],startIndMarker_nAllelesReps[m], peaksLong, freqsLong, dropLong, nTypedLong[m], maTypedLong, BWtoLong, FWtoLong, NumPotStutters[m], startIndMarker_nAllelesTot[m], QalleleIndex[m], pC[m], fst[m], &(ATreps[m_startIndMarker_nReps[m]]), lambda[m], NOK, GindKnownLong,  relGindLong[m], ibdLong, triAllelesPerMarker[m]);
+		}		
 	}
 };
+////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
+
 
 
 class EFMmarker_SNP { //Each marker is treated separately
@@ -834,10 +831,7 @@ class EFMmarker_SNP { //Each marker is treated separately
 	umat m_outG1allele; //allele index per genotype outcome	
 
 	//DATA VARIABLES
-	int m_NumPotStutters; //number of unobserved potential stutters (BW+FW)
 	int m_NumAlleles; //total number of alleles (both alleles and potential stutters)	
-	int m_NumAllelesTot; //total number of alleles (both alleles and potential stutters)
-	int m_NumStutterModels; //model type (0=No stutt, 1=BW, 2=BWFW)
 
 	mat m_peaks; //Intensity vector (copied number)
 	mat m_dropinweight; //Dropin weights vector (pC*freq*dexp(Y-AT,lambda)	logged
@@ -849,11 +843,7 @@ class EFMmarker_SNP { //Each marker is treated separately
 	double m_lambda; //drop-in lambda (necessary for model validation)
 	vector<double> m_ATreps; //analytical threshold (per replicate)
 	
-	int m_QalleleIndex; //index with Q-allele (-1 means none is Qallele)
-	vector<int> m_BWto; //Indicating which alleles backward/forward stutter to: Needed for getContributionIndices function
-	vector<int> m_FWto; //Indicating which alleles backward/forward stutter to: Needed for getContributionIndices function
-
-	//Konwn contributor variables: Threated as the first contributors (Mx1,..,MxNOK etc)
+	//Known contributor variables: Threated as the first contributors (Mx1,..,MxNOK etc)
 	int m_NOK; //number of known contributors
 	int m_NOU; //number of unknown contributors
 	int m_NumReps; //number of replicates	
@@ -873,46 +863,39 @@ class EFMmarker_SNP { //Each marker is treated separately
 	int m_relGind;
 	vector<double> m_ibd;
 	
-	//Include special contribution for conditional references: 
-	umat m_triAlleles; //A matrix specifying a 3rd allele. col1=Alleleposition and col2=contributor number. Implemented from v4.1.2
-	
 	//The constructor prepares the variables with necessary data (arguments in constructor)
 	public:
 	size_t m_nJointCombREST; //restricted genotype outcome (<=nGeno1p^m_NOU)
 	size_t m_nJointCombFULL; //full genotype outcome (nGeno1p^m_NOU)
 	uvec m_contributionIndicesConditionedKnowns; //(numberOfModeledAlleles+nPotentialStutter); //this is the lookup indices to return
 
-	EFMmarker_SNP(int markerIndex, int NumReps, int NumAlleles, int startIndMarker_nAlleles, int startIndMarker_nAllelesReps, vector<double> peaksLong, vector<double> freqsLong, vector<double> dropLong, 
-		double nTypedLong, vector<double> maTypedLong, vector<int> BWtoLong, vector<int> FWtoLong, 
-		int NumPotStutters, int startIndMarkerTot, int QalleleIndex, double pC, double fst, double *ATreps, double lambda,
-		int NOK, vector<int> GindKnownLong, int relGindLong, vector<double> ibdLong, umat triAlleles) {
+	EFMmarker_SNP(int markerIndex, int NumReps, const NumericVector& peaksLong, double freq, const NumericVector& dropLong, 
+		double nTypedLong, double maTypedLong, double pC, double fst, const NumericVector& ATreps, double lambda, int NOK, const IntegerVector& GindKnownLong, int relGind, vector<double> ibd) 
+		: m_ibd(ibd) {
 
+		int NumAlleles = 2; //always
+		int startIndMarker_nReps = markerIndex*NumReps;
+		int startIndMarker_nAllelesReps = markerIndex*(NumAlleles*NumReps);
+		
 		//Gprob = *Gprob1U; //set genotype probability of 1st unknown
 		m_NumReps = NumReps; //set number of replicates
 		m_NOK = NOK; //set number of knowns
-		m_NumPotStutters = NumPotStutters; //set number of potential stutters
 		m_NumAlleles = NumAlleles; //number of alleles (not with potential stutters)
-		m_NumAllelesTot = NumAlleles + NumPotStutters; //total number of alleles (includes both allele set and non-observed stutters
 		m_NumTypedTot = nTypedLong; //set number of total prev. typed
 		m_pC = pC;
 		m_lambda = lambda;
 		m_fst = fst;
-		m_QalleleIndex = QalleleIndex;
-		m_ibd = ibdLong;
-		m_relGind = relGindLong;
-		m_triAlleles = triAlleles; 
-		
+  	    //m_ibd = ibd;
+		m_relGind = relGind;
+			
 		//Following are NumAlleles*NumReps long
 		m_peaks.zeros(NumReps,NumAlleles); //init vector
 		m_dropinweight.zeros(NumReps,NumAlleles); //init vector
 		
 		//init vectors:
-		for(int i=0; i<NumAlleles; i++) { //for each alleles (observed + dropout)
-			m_freqs.push_back( freqsLong[startIndMarker_nAlleles + i] ); //copy value
-			m_NumTypedAllele.push_back( maTypedLong[startIndMarker_nAlleles + i] ); //copy value
-			m_BWto.push_back( BWtoLong[startIndMarker_nAlleles + i] ); //copy value
-			m_FWto.push_back( FWtoLong[startIndMarker_nAlleles + i] ); //copy value
-			
+		m_freqs = {freq, 1-freq};
+		m_NumTypedAllele = {maTypedLong, nTypedLong - maTypedLong};
+		for(int i=0; i<NumAlleles; i++) { //for each alleles (observed + dropout)			
 			for(int r=0; r<NumReps; r++) { //for each alleles (observed + dropout)
 				int idx = r + NumReps*i; //obtain index position adjusted for replicate
 				m_peaks(r,i) = peaksLong[startIndMarker_nAllelesReps + idx]; //copy value
@@ -922,8 +905,9 @@ class EFMmarker_SNP { //Each marker is treated separately
 		//Rcpp::Rcout << m_dropinweight << "\n";
 
 		//Copying values over to m_ATreps to avoid getting "garbage memory".
+		m_ATreps.resize(NumReps);
 		for(int r=0; r<NumReps; r++) { //for each alleles (observed + dropout)
-			m_ATreps.push_back(ATreps[r]); //copying value
+			m_ATreps[r] = ATreps[startIndMarker_nReps + r]; //copying value
 		}
 		
 		//Create contribution matrix (1 genotype):
@@ -948,17 +932,13 @@ class EFMmarker_SNP { //Each marker is treated separately
 
 	//Function which prepares variables for the repeated likelihood calculations
 	//Goes through all combinations ones to store static (unchanged) variables, such as genotype combinations and drop-in model
-	void prepareMarker(int NOC, int NumStutterModels, int NumStutterModelsMAX) {		
-		m_NumStutterModels = NumStutterModels;//copy: this variable is marker specific
+	void prepareMarker(int NOC) {		
 		
 		//Prepare index vector for known contributors first:		
 		m_possibleContributionsPerContributor = 3; //assuming no stutters
-		for(int t = 0; t < NumStutterModelsMAX; t++) {
-			m_possibleContributionsPerContributor += 3 + t; //formula for number of outcome per contributor
-		}		
 		
 		//Handling known references here (marker may be missing)
-		m_contributionIndicesConditionedKnowns.zeros(m_NumAllelesTot); //declare		
+		m_contributionIndicesConditionedKnowns.zeros(m_NumAlleles); //declare		
 		m_NOU = NOC-m_NOK; //obtain number of unknowns (can also be higher if missing markers)
 		m_unknownContributorPower.zeros(NOC); //init Potentially all are unknown
 		Col<int> contributorPower = {1}; //Updated for each new conditional (always)		
@@ -967,17 +947,7 @@ class EFMmarker_SNP { //Each marker is treated separately
 		for (int k = 0; k < NOC; k++) {  //traverse all contributors 		
 			//Informing the known contributors (update allele lookup indices for these)		
 			if( k < m_NOK && m_knownContributorGenotypes[k] > -1) { //obtain value ("-1" means missing marker)
-				m_contributionIndicesConditionedKnowns = getContributionIndices(m_knownContributorGenotypes[k], 1,m_outG1allele,m_QalleleIndex,m_NumStutterModels, &(m_BWto[0]),&(m_FWto[0]), 
-															m_NumGenos1p, m_contributionIndicesConditionedKnowns, contributorPower);
-							
-				//ADDING (OPTIONAL) TRI-ALLELE CONTRIBUTION HERE:
-				for(uword row=0; row<m_triAlleles.n_rows; row++) {
-					int contrIdx = m_triAlleles(row,1); //obtain contribution index
-					if(contrIdx==k) { //when same contribution:
-						m_contributionIndicesConditionedKnowns = getContributionIndicesAllele(m_triAlleles(row,0),m_QalleleIndex,m_NumStutterModels, &(m_BWto[0]),&(m_FWto[0]), m_contributionIndicesConditionedKnowns, contributorPower);
-						//Rcpp::Rcout << m_contributionIndicesConditionedKnowns << "\n";
-					}							
-				}
+				m_contributionIndicesConditionedKnowns = getContributionIndicesSNP(m_knownContributorGenotypes[k], 1,m_outG1allele,m_NumGenos1p, m_contributionIndicesConditionedKnowns, contributorPower);							
 				knownsCounter++; //count if non-missing
 			} else {				
 				m_unknownContributorPower[unknownsCounter] = pow(m_possibleContributionsPerContributor,k); //aligning position of unknown here
@@ -1043,8 +1013,7 @@ class EFMmarker_SNP { //Each marker is treated separately
 			m_pGvec[gind] = log(genoProd); //store genotype-prob outcome
 			
 			//get contribution indices for each allele: stored as vector: Known contributors are taken into account through "m_contributionIndicesConditionedKnowns"
-			uvec indiceAlleles = getContributionIndices(gind, m_NOU, m_outG1allele,m_QalleleIndex,m_NumStutterModels,  &(m_BWto[0]),&(m_FWto[0]), 
-									m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);
+			uvec indiceAlleles = getContributionIndicesSNP(gind, m_NOU, m_outG1allele, m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);
 
 			//Obtain info about drop-in alleles: indiceAlleles with value zero means no contribution			
 			uvec noContribution = find(indiceAlleles==0); //positions with no contribution
@@ -1078,9 +1047,8 @@ class EFMmarker_SNP { //Each marker is treated separately
 		for(size_t gind=0; gind < m_nJointCombFULL; gind++) { //traverse all genoypes	
 			double log_genoWeight = m_pGvec[gind]; //includes prG and drop-in prob							
 			//obtaining outcome indices directly for each allele		
-			uvec indiceAlleles = getContributionIndices(gind, m_NOU, m_outG1allele,m_QalleleIndex,m_NumStutterModels, &(m_BWto[0]),&(m_FWto[0]),
-							m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);			
-			for(int aa=0; aa < m_NumAllelesTot; aa++) { //traverse each allele (allele outcome)
+			uvec indiceAlleles = getContributionIndicesSNP(gind, m_NOU, m_outG1allele, m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);			
+			for(int aa=0; aa < m_NumAlleles; aa++) { //traverse each allele (allele outcome)
 				if(indiceAlleles(aa)>0) log_genoWeight += EvidWeightsSub(indiceAlleles[aa],aa); //look up evidence weight based on index
 			} //end for each allele	
 			if(log_genoWeight > m_genoWeightsHighest[gind]) m_genoWeightsHighest[gind] = log_genoWeight; //insert if higher		
@@ -1097,10 +1065,9 @@ class EFMmarker_SNP { //Each marker is treated separately
 		for(size_t rgind=0; rgind < m_nJointCombREST; rgind++) { //traverse all genoypes			
 			uword gind = m_jointCombUse[rgind]; //obtain index of genotype to use (decided beforehand)
 			double log_genoWeight = m_pGvec[gind]; //includes prG and drop-in prob							
-			uvec indiceAlleles = getContributionIndices(gind, m_NOU, m_outG1allele,m_QalleleIndex,m_NumStutterModels, &(m_BWto[0]),&(m_FWto[0]),
-							m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);	
+			uvec indiceAlleles = getContributionIndicesSNP(gind, m_NOU, m_outG1allele, m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);	
 			//look up evidence values for each allele (replicates already accounted for per allele)
-			for(int aa=0; aa < m_NumAllelesTot; aa++) { //traverse each allele (allele outcome)
+			for(int aa=0; aa < m_NumAlleles; aa++) { //traverse each allele (allele outcome)
 				if(indiceAlleles[aa]>0) log_genoWeight += EvidWeightsSub(indiceAlleles[aa],aa); //look up evidence weight based on index				
 			} //end for each allele	
 			likEvidMarker += exp(log_genoWeight); //add to global sum
@@ -1117,9 +1084,8 @@ class EFMmarker_SNP { //Each marker is treated separately
 		for(size_t rgind=0; rgind < m_nJointCombREST; rgind++) { //traverse all genoypes			
 			uword gind = m_jointCombUse[rgind]; //obtain index of genotype to use (decided beforehand)
 			double log_genoWeight = m_pGvec[gind]; //includes prG and drop-in prob			
-			uvec indiceAlleles = getContributionIndices(gind, m_NOU, m_outG1allele,m_QalleleIndex,m_NumStutterModels, &(m_BWto[0]),&(m_FWto[0]),
-										m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);						
-			for(int aa=0; aa < m_NumAllelesTot; aa++) { //traverse each allele (allele outcome)
+			uvec indiceAlleles = getContributionIndicesSNP(gind, m_NOU, m_outG1allele, m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);						
+			for(int aa=0; aa < m_NumAlleles; aa++) { //traverse each allele (allele outcome)
 				if(indiceAlleles(aa)>0) log_genoWeight += EvidWeightsSub(indiceAlleles[aa],aa); //look up evidence weight based on index
 			}							
 			double LikVal = exp(log_genoWeight); //obtain likelihood value
@@ -1142,163 +1108,31 @@ class EFMmarker_SNP { //Each marker is treated separately
 				marginalGenoWeightsUnknowns(contributorIndex,genoIdx) = sumVector[genoIdx*m_NOU + contributorIndex];
 			}
 		}
-		return(marginalGenoWeightsUnknowns);
-	}				
-
-	//THIS IS A NEW FUNCTION FOR MAKING VALIDATION FAST 
-	mat calcValidMLEmarker(mat EvidWeightsSub, mat contrMatPerAlleleSub, umat lookUpMat, vector<double> modelValidParams, int *BWfrom, int *FWfrom) {				
-		//Unwrap the parameters
-		double shape0 = modelValidParams[0];
-		double scale0 = modelValidParams[1];
-		double xiB = modelValidParams[2];
-		double xiF = modelValidParams[3];
-		double peakMaxModel = R::qgamma(0.99999, 2*shape0,scale0, 1,0); //max observation in theory (used only for model validation)
-		//Rcpp::Rcout << peakMaxModel << "\n";
-	
-		//Calculate the cumulative expressions for each allele (And each replicate, these cannot be combined)		
-		#pragma omp declare reduction(vec_double_plus : vector<double> : transform(omp_out.begin(), omp_out.end(), omp_in.begin(), omp_out.begin(), plus<double>())) initializer(omp_priv = decltype(omp_orig)(omp_orig.size()))
-		vector<double> sumVector(2*m_NumAlleles*m_NumReps,0);
-		#pragma omp parallel for reduction(vec_double_plus : sumVector)			
-		for(size_t rgind=0; rgind < m_nJointCombREST; rgind++) { //traverse all (restricted) genoypes			
-			uword gind = m_jointCombUse[rgind]; //obtain index of genotype to use (decided beforehand)
-			double log_genoWeight = m_pGvec[gind]; //includes prG and drop-in prob			
-			uvec indiceAlleles = getContributionIndices(gind, m_NOU, m_outG1allele,m_QalleleIndex,m_NumStutterModels, &(m_BWto[0]),&(m_FWto[0]),
-								m_NumGenos1p, m_contributionIndicesConditionedKnowns, m_unknownContributorPower);		
-
-			for(int alleleIdx=0; alleleIdx < m_NumAllelesTot; alleleIdx++) { //traverse each allele (allele outcome)
-				//If having contribution and not beeing allele 'outerAllele' (calculated
-				if(indiceAlleles(alleleIdx)>0) log_genoWeight += EvidWeightsSub(indiceAlleles[alleleIdx],alleleIdx); //look up evidence weight based on index
-			}							
-
-			//traverse each observed alleles (replicates are handled under each of the two situations)
-			double logLikVal_OBS,logLikVal_MAX; //obtain the two necessary statistics				
-			for(int outerAllele=0; outerAllele < m_NumAlleles; outerAllele++) { 
-				uword contrIdx = indiceAlleles[outerAllele]; //obtain outcome index for the traversed (outer allele)
-				
-				//Two situations will happen: Peak is dropin OR a non-drop 
-				if(contrIdx==0) {  //if the traversed allele 'outerAllele' is dropin (i.e. no contribution)				
-					for(int outerRep=0; outerRep < m_NumReps; outerRep++) { //Traverse each replicate	
-						double AT = m_ATreps[outerRep]; 
-						//Part 1: Remove already integrated drop-in part
-						double log_genoWeightAdj = log_genoWeight; //make a copy
-						//log_genoWeightAdj -= m_dropinweight(outerRep,outerAllele); //remove particular drop-in weight? (not needed)
-						double peak = m_peaks(outerRep,outerAllele); //Obtain peak height			
-						if(peak < AT) continue; //in case of dropout
-					
-						//Part 2: Calculate the cumulative drop-in parts
-						if( fabs(peak-AT) < 1 ) peak += 1; //ensure that peak is greater than AT 
-						double ldexpObs = log(m_lambda) - m_lambda*(peak - AT); //obtain log of dexp(y-T)
-						double pexp1 = 1-exp(-m_lambda*( peak - AT)); //cdf for observed peaks
-						double pexp2 = 1; //cdf for max peaks (always one)
-						logLikVal_OBS = log_genoWeightAdj + log(pexp1) - ldexpObs;
-						logLikVal_MAX = log_genoWeightAdj + log(pexp2) - ldexpObs;
-						int insIdx = outerAllele*m_NumReps+outerRep; 
-						sumVector[insIdx] += exp(logLikVal_OBS); //Insert obs part
-						sumVector[insIdx + m_NumAlleles*m_NumReps] += exp(logLikVal_MAX); //Insert max part						
-					}
-					
-				} else { //Otherwise it is an observed allele that must be evaluated with cumulative prob
-					//Note: Adjusting the drop-in weight part is not necessary
-					
-					//Part 1: Obtain shape value for the particular allele:
-					//Step 1: non-stutter part
-					double shape1 = contrMatPerAlleleSub(lookUpMat(contrIdx,0),outerAllele); //obtain shape argument from contrMat
-					shape1 *= (1-xiB-xiF); //loose stutter products (always since this is an observed allele)
-					
-					//Step 2: BW stutter part:
-					if( BWfrom[outerAllele] > -1 ) {
-						shape1 += xiB*contrMatPerAlleleSub(lookUpMat(contrIdx,1),BWfrom[outerAllele]);
-					}
-					//Step 3: FW stutter part:
-					if( FWfrom[outerAllele] > -1 ) {
-						shape1 += xiF*contrMatPerAlleleSub(lookUpMat(contrIdx,2),FWfrom[outerAllele]);
-					}
-
-
-					//Part 2: Calculate pdf weights for each replicates	(necessary)
-					vec weightReps(m_NumReps, fill::zeros);
-					for(int innerRep=0; innerRep < m_NumReps; innerRep++) { //Traverse each replicate	
-						double AT = m_ATreps[innerRep]; 
-						double peak = m_peaks(innerRep,outerAllele); //Obtain peak height for other replicate
-						if(peak < AT) { //in case of dropout
-							weightReps[innerRep] = R::pgamma(AT, shape1,scale0, 1, 1); 
-						} else {
-							weightReps[innerRep] = R::dgamma(peak, shape1,scale0, 1); 									
-						}
-					}
-						
-					//Part 3: Calculate the cumulative pdf weights
-					double maxIntegral = R::pgamma(peakMaxModel, shape1,scale0, 1, 0); //common for any replicates					
-					for(int outerRep=0; outerRep < m_NumReps; outerRep++) { //Traverse each replicate	
-						double AT = m_ATreps[outerRep]; 						
-						double peak = m_peaks(outerRep,outerAllele); //Obtain peak height	
-						if(peak < AT) continue; //dont consider in case of dropout					
-						double lowerIntegral = R::pgamma(AT-1, shape1,scale0, 1, 0); //common for both terms, but AT specific (per replicates)
-						double obsIntegral = R::pgamma(peak, shape1,scale0, 1, 0);				
-						double log_genoWeightAdj = log_genoWeight - weightReps[outerRep]; //get genoweight and subtract for replicate										
-						logLikVal_OBS = log_genoWeightAdj + log(obsIntegral - lowerIntegral);
-						logLikVal_MAX = log_genoWeightAdj + log(maxIntegral - lowerIntegral);						
-						int insIdx = outerAllele*m_NumReps+outerRep; 
-						sumVector[insIdx] += exp(logLikVal_OBS); //Insert obs part
-						sumVector[insIdx + m_NumAlleles*m_NumReps] += exp(logLikVal_MAX); //Insert max part
-					}					
-				} //end situation (drop-in or non-drop)
-			} //end each allele
-		} //end each genotype outcome
-		
-		//Copy values over to the arma structure afterwards:
-		mat UaCum(2,m_NumAlleles*m_NumReps,fill::zeros); //int storage	
-		for(int outerAllele=0; outerAllele < m_NumAlleles; outerAllele++) { 
-			for(int outerRep=0; outerRep < m_NumReps; outerRep++) { //Traverse each replicate	
-				int insIdx = outerAllele*m_NumReps+outerRep;
-				UaCum(0,insIdx) = sumVector[insIdx];					
-				UaCum(1,insIdx) = sumVector[insIdx + m_NumAlleles*m_NumReps];
-			}
-		}		
-		return(UaCum);
-	}			
+		return marginalGenoWeightsUnknowns;
+	}
 };
 
 //Class to calculate logLik over all markers (also used for optimization options)
 class EFMclass_SNP : public EFMbase {
 	private: 
-	int m_NumMarkers; //number of markers to traverse
+	int m_NumMarkers; //number of markers to traverse	
 	int m_NOC; //number of contributors
-	vector<EFMmarker_SNP> EFMmarkerv; //note the type <EFMmarker> and not <*EFMmarker>
+	int m_nAlleles = 2; //everything is regular (NB: assumes same number of replicates per marker!)
+	int m_nReps; //assumed global
+	//vector<EFMmarker_SNP> EFMmarkerv; //note the type <EFMmarker> and not <*EFMmarker>
+	vector<unique_ptr<EFMmarker_SNP>> EFMmarkerv;
 	
 	//store full vectors of data also here (used for rapid evidWeigh calculations)
-	vector<double>  m_PeaksLong;	
-	vector<int> 	m_BWfromLong;
-	vector<int> 	m_FWfromLong;				
-	vector<int> 	m_BWtoLong; //used to recognize if stutters are given away
-	vector<int>		m_startIndMarker_nAlleles; //only ordinary alleles (not Potential stutters)
-	vector<int>		m_startIndMarker_nReps; //used to find start position a vector across multiple replicates for each marker
-	vector<int>		m_NumPotStutters;
-	vector<int>		m_startIndMarker_nAllelesTot;
-	vector<int>		m_startIndMarker_nAllelesReps;
-	vector<int>		m_NumAlleles;
-	vector<int>		m_NumRepsMarkers;
-	Row<double> 	m_basepairLong;
-	vector<double>	m_ATreps;
-
-	//helpvariables:
-	int m_TotalNumAllelesPS; //total number of alleles (including potential stutters)
-	int m_TotalNumAllelesWithReps; //total number of alleles (including replicates for each allele)
-	vector<int>		m_lookupAlleleIdx; //used to obtain allele index for given marker and allele-iteration (includes Q-allele)
-	vector<int>		m_lookupMarkerIdx; //used to obtain marker index for given allele-iteration (includes Q-allele)
-	vector<int>  	m_lookupCumulativeAlleleIdx; //helpfunction look up correct non-potential alleles when traversing all alleles (including potential stutters)
-
+	NumericVector  m_PeaksLong;	
+	NumericVector  m_ATreps;
+	
 	//ELEMENTS CONCERNING INDEX LOOKUP
 	int m_NumCombOut0; //number of elements in contrVec0_key (outcome '0'). "0" meaning that no stutter model is applied
-	int m_NumCombOut1; //number of rows in contrMat1_key (outcome '1'). "1" meaning that a stutter model may have been applied
 	umat m_contrMat0; //contribution matrix (per contributor for outcome0). 
-	umat m_lookUpMat; //lookup index BETWEEN STUTTER OUTCOME AND non-stutter outcome
-	int m_NumStutterModelsMAX; //model type (0=Only DEG, 1=BW, 2=BWFW)	
-	vector<int> m_NumStutterModels; //vector to take into account possible none-stutter loci (AMEL)
 
 	//Dynamically updated loglikelihood matrices of each outcome (used for calculating logLik and modelValid)
 	mat m_EvidWeights; //Evidence weight is stored globally here (also includes potential stutters)
-	mat m_contrMatPerAllele;  //contribution matrix per allele (stored here for use in modelValidation as well)
+	//mat m_contrMatPerMarker;  //contribution matrix per allele (stored here for use in modelValidation as well)
 	vector<double> m_modelValidParams; //Copy of different kinds of necessary parameters used in modelValidation)
 		
 	public: 
@@ -1307,23 +1141,24 @@ class EFMclass_SNP : public EFMbase {
 
 	//Main function to make restriction on genotype outcome (based on a threshold)
 	double restrictGenos(double restGenoThresh) { 		
+		double nJointCombREST = 0; //NB: Note the convertion to double to overcome potential overflow
+		double nJointCombFULL = 0;
+		
 		#pragma omp parallel for //Parallel restriction per marker
 		for(int m=0; m<m_NumMarkers; m++) {
-			(EFMmarkerv[m]).restrictGenosMarker(restGenoThresh); //perform restriction per marker
+			EFMmarkerv[m]->restrictGenosMarker(restGenoThresh); //perform restriction per marker
 		}
 
 		//Last: counting up number genotypes to travers (RESTRICTED VS FULL)
-		double nJointCombREST = 0; //NB: Note the convertion to double to overcome potential overflow
-		double nJointCombFULL = 0;
 		for(int m=0; m<m_NumMarkers; m++) {
-			nJointCombREST += (EFMmarkerv[m]).m_nJointCombREST;  //add up
-			nJointCombFULL += (EFMmarkerv[m]).m_nJointCombFULL;  //add up
+			nJointCombREST += EFMmarkerv[m]->m_nJointCombREST;  //add up
+			nJointCombFULL += EFMmarkerv[m]->m_nJointCombFULL;  //add up
 		}
-		return(nJointCombREST/nJointCombFULL); //return average proportion
+		return nJointCombREST/nJointCombFULL; //return average proportion
 	}
 
 	//This is the main function for calculating the EvidenceWeight matrix (done before joint genotype iterations)
-	void calcEvidWeights(vector<double> theta) {
+	void calcEvidWeights(vector<double> theta) { //, bool storeContrMatrix = false) {
 		//Fetch and prepare params
 		vec Mx(m_NOC);
 		for(int k=0; k<m_NOC; k++) Mx[k] = theta[k]; //init
@@ -1331,113 +1166,67 @@ class EFMclass_SNP : public EFMbase {
 		//for(int k=0; k<m_NumMarkers; k++) MAE[k] = theta[m_NOC + 3 + k]; //init
 		double mu = theta[m_NOC]; //obtain PHexp param
 		double omega = theta[m_NOC+1]; //obtain PHvar param
-		double loggedBeta = log(theta[m_NOC+2]); //obtain slope param (take log to easy further calculations)				
 		double shape0 = 1/(omega*omega); //get shape param
 		double scale0 = mu/shape0;// get scale param
 		double const1 = 1/(scale0); //constant 1
 	 	double const2 = log(scale0); //constant 2
-		double xiB = theta[m_NumMarkers + m_NOC+3]; //obtain stutter prop (BW) param
-		double xiF = theta[m_NumMarkers + m_NOC+4]; //obtain stutter prop (FW) param
-		m_modelValidParams = {shape0,scale0,xiB, xiF}; //make additional outer copy of these params used for model validation
+		m_modelValidParams = {shape0,scale0}; //make additional outer copy of these params used for model validation
 		
 		//PREPARE EVIDENCE MATRIX
 		//Step 1: Prepare contribution matrix without stutters (Mix-prop and degradation++)		
-		vec contrWithMx = m_contrMat0*Mx; //get Mx contribution (no degrad)		
-		Row<double> alleleShape = shape0 * exp(m_basepairLong * loggedBeta); //vectorized ARMA scale with shape0
+		vec contrWithMx = m_contrMat0*Mx; //get Mx contribution (no degrad). Only a out0 long vector
+		//Row<double> alleleShape = shape0 * exp(m_basepairLong * loggedBeta); //vectorized ARMA scale with shape0
+		//m_contrMatPerMarker = contrWithMx * alleleShape; //an outer matrix product (gives matrix). Contribution per allele (column-wise)		
 		
-		//Additional step for new model extensions: Marker balance
 		#pragma omp parallel for //default(none) 
 		for(int m=0; m < m_NumMarkers; m++) {	 //traverse each marker
-			double MAE = theta[m_NOC + 3 + m];
-			int startIdx = m_startIndMarker_nAlleles[m];
-			//alleleShape.subvec(startIdx, startIdx+m_NumAlleles[m] - 1) *= MAE;
-			for(int a=0; a < m_NumAlleles[m]; a++) {
-				alleleShape[startIdx + a] *= MAE;
-			}
-		}			
-		
-		//Last: Obtain contribution matrix per allele
-		m_contrMatPerAllele = contrWithMx * alleleShape; //an outer matrix product (gives matrix). Contribution per allele (column-wise)		
-		//Note: contrMatPerAllele is a (out0 x m_NumAllelesTot) matrix (inclues Q-allele but not potential stutters)
-		//Rcpp::Rcout << m_basepairLong << "\n";
-		//Rcpp::Rcout << contrWithMx << "\n";
-				
-		//Step 2: Modify contribution matrix wrt stutters (produce contrMat1 using m_lookUpMat): In same step: Calculate weight-of-evidence matrix
-		//Parallelize over all alleles in total (utilizing many threads)		
-		#pragma omp parallel for //default(none) shared(EvidWeights,m_TotalNumAllelesPS, m_contrMat0,m_lookUpMat, xiB, xiF,m_NumStutterModels, BWfrom,FWfrom,m_NumCombOut1,m_AT,scale0,const1,const2 ) 
-		for(int aindLong=0; aindLong < m_TotalNumAllelesPS; aindLong++) { //Traversing all alllees (also potential stutters)
-			//Rcpp::Rcout << "allele=" << aindLong << "\n";
-			vec colVEC; //help variable	
-			vec contrVEC(m_NumCombOut1,fill::zeros);//help variable, init as zero (contribution vector for all outcome)
-			
-			//look up alleles (not including potentialstutters) and marker index
-			int cumAlleleIdx = m_lookupCumulativeAlleleIdx[aindLong]; //obtain allele to consider: -1 if part of "potential stutte	
-			int alleleIdx = m_lookupAlleleIdx[aindLong]; //obtain allele to consider: -1 if part of "potential stutte	
-			int markerIdx = m_lookupMarkerIdx[aindLong]; //obtain marker index
-			int NumReps = m_NumRepsMarkers[markerIdx]; //number of replicates for given marker			
-			int startIndMarker_nAllelesReps = m_startIndMarker_nAllelesReps[markerIdx]; //obtain start index of marker		
-			int startIndMarker_nReps = m_startIndMarker_nReps[markerIdx]; //obtain start index of marker			
-			if(cumAlleleIdx > -1) { //Traverse the set of alleles within possible genotypes (also Q-allele)
-				colVEC = m_contrMatPerAllele.col( cumAlleleIdx ); 
-				contrVEC += colVEC( m_lookUpMat.col(0) ); //contributor alleles
-				if( m_BWtoLong[cumAlleleIdx] > -1 ) { //If giving away stutter (better check than using Q-allele index)
-					contrVEC *= (1-xiB-xiF); //then loose stutter products (scaling)
-				}			
-			}
-			//Continue and check where to add stutter products
-			if( m_BWfromLong[aindLong] > -1 ) {
-				colVEC = m_contrMatPerAllele.col( m_startIndMarker_nAlleles[markerIdx] + m_BWfromLong[aindLong]); //obtain allele which contrAllele get BW stutter from. Remember SHIFT
-				contrVEC += xiB*colVEC( m_lookUpMat.col(1) ); //modify based on stutter products
-			}
-			if( m_FWfromLong[aindLong] > -1) {
-				colVEC = m_contrMatPerAllele.col( m_startIndMarker_nAlleles[markerIdx] + m_FWfromLong[aindLong]); //obtain allele which contrAllele get BW stutter from. Remember SHIFT
-				contrVEC += xiF*colVEC( m_lookUpMat.col(2) ); //modify based on stutter products							
-			}
-			
+			double MAE = theta[m_NOC + 3 + m];			
+			vec contrVEC = shape0*MAE*contrWithMx; //help variable
+			//if(storeContrMatrix) m_contrMatPerMarker.col(m) = contrVEC; //insert only for using in Validation 
+
+			//Obtain start indices for long-variables (AT and reads)
+			int startIndMarker_nReps = m*m_nReps;
+			int startIndMarker_nAllelesReps = m*(m_nAlleles*m_nReps);
+						
 			//PREPARE WEIGHT EVIDENCE: 
-			double shape1, weight, shapeConst;
-			vec colVECcalc(m_NumCombOut1); //help variable (for calculation)
-			for(int combOutIdx=0; combOutIdx < m_NumCombOut1; combOutIdx++) { //traverse each unique shape param
-				shape1 = contrVEC[combOutIdx]; //get unique shape param
-				weight = 0; //reset weight again	
-				if( cumAlleleIdx < 0) { //Assuming dropout for all replicates
-					for(int repIdx=0; repIdx < NumReps; repIdx++) {	//Traverse all replicates (for given allele)				
+			double shape1, weight, shapeConst;			
+			for(int alleleIdx=0; alleleIdx < m_nAlleles; alleleIdx++) {	 //traverse each allele (only 2, always)
+				int aindLong = m*m_nAlleles + alleleIdx; //obtain allele index (across all markers), replicates not counted
+				vec colVECcalc(m_NumCombOut0); //help variable (for calculation)				
+				for(int combOutIdx=0; combOutIdx < m_NumCombOut0; combOutIdx++) { //traverse each unique shape param
+					shape1 = contrVEC[combOutIdx]; //get unique shape param
+					shapeConst = -lgamma(shape1) - shape1*const2; //calculate shape constant only one time //Note: lgamma is from std					
+					weight = 0; //reset weight again						
+					for(int repIdx=0; repIdx < m_nReps; repIdx++) {	//Traverse all replicates (for given allele)				
 						double ATrep = m_ATreps[startIndMarker_nReps + repIdx]; //obtain AT for specific replicate
-						weight += R::pgamma(ATrep, shape1,scale0, 1, 1); //calculate for all replicates (identical)
-					}
-				} else { //Peak heights are expected (but perhaps not for all replicates
-					shapeConst = -lgamma(shape1) - shape1*const2; //calculate shape constant only one time //Note: lgamma is from std
-					for(int repIdx=0; repIdx < NumReps; repIdx++) {	//Traverse all replicates (for given allele)
-						double ATrep = m_ATreps[startIndMarker_nReps + repIdx]; //obtain AT for specific replicate				
-						double peak = m_PeaksLong[startIndMarker_nAllelesReps + alleleIdx*NumReps + repIdx]; //obtain peak height wrt long-vector (takes into account replicates)
-						if(peak < ATrep) {
-							weight += R::pgamma(ATrep, shape1,scale0, 1, 1); //calculate for certain replicates
-						} else {
-							weight += shapeConst + (shape1-1)*log(peak) - peak * const1; 					
+						double peak = m_PeaksLong[startIndMarker_nAllelesReps + alleleIdx*m_nReps + repIdx]; //obtain peak height wrt long-vector (takes into account replicates)							
+						if(peak>=ATrep) { //Peak heights are expected (but perhaps not for all replicates
+							weight += shapeConst + (shape1-1)*log(peak) - peak * const1;				
+						} else { //dropout					
+							weight += R::pgamma(ATrep, shape1,scale0, 1, 1); //calculate for all replicates (identical)
 						}
 					} //end for each replicate					
-				} //end if expecting peak heights
-				colVECcalc[combOutIdx] = weight;
+					colVECcalc[combOutIdx] = weight; //store combination
+				} //end for each combination
+				m_EvidWeights.col(aindLong) = colVECcalc; //insert calculcated vector			
 			}
-			m_EvidWeights.col(aindLong) = colVECcalc; //insert calculcated vector			
 		} //END CALC		
 	}
 	
 	//This is the main function for calculating the logLik for each marker 
-	double calcLogLik(vector<double> theta, bool calcGenoWeights = false) {
-		calcEvidWeights(theta);
+	double calcLogLik(vector<double> theta, bool calcGenoWeights = false) { //, bool storeContrMatrix = false) {
+		calcEvidWeights(theta);//,storeContrMatrix);
 				
 		//Finally calculate per marker
 		this->m_loglikMarkers.set_size(m_NumMarkers);
 		#pragma omp parallel for //UPDATED
 		for(int m=0; m<m_NumMarkers; m++) {
-			int fromCol = m_startIndMarker_nAllelesTot[m];
-			int toCol = m_startIndMarker_nAllelesTot[m+1] - 1;
-			//Rcpp::Rcout << "from=" << fromCol << " to=" << toCol << "\n";			
+			int fromCol = m*m_nAlleles;
+			int toCol = fromCol + 1; //only add one allele
 			if(calcGenoWeights) {
-				this->m_loglikMarkers[m] = (EFMmarkerv[m]).calcGenoWeightsMarkerStoreMax(m_EvidWeights.cols(fromCol,toCol)); //insert marker information
+				this->m_loglikMarkers[m] = EFMmarkerv[m]->calcGenoWeightsMarkerStoreMax(m_EvidWeights.cols(fromCol,toCol)); //insert marker information
 			} else {
-				this->m_loglikMarkers[m] = (EFMmarkerv[m]).calcLogLikMarker(m_EvidWeights.cols(fromCol,toCol) ) ; //insert marker information
+				this->m_loglikMarkers[m] = EFMmarkerv[m]->calcLogLikMarker(m_EvidWeights.cols(fromCol,toCol) ) ; //insert marker information
 			}
 		}		
 		return sum(m_loglikMarkers); //return joint result
@@ -1445,45 +1234,31 @@ class EFMclass_SNP : public EFMbase {
 	
 	//Obtain list with marginal DC per unknowns
 	Rcpp::List calcMargDC() {			
-		std::vector<mat> resultVec(m_NumMarkers);
+		vector<mat> resultVec(m_NumMarkers);
 		#pragma omp parallel for //UPDATED
 		for(int m=0; m<m_NumMarkers; m++) {
-			int fromCol = m_startIndMarker_nAllelesTot[m];
-			int toCol = m_startIndMarker_nAllelesTot[m+1] - 1;
-			mat margDCmarker = (EFMmarkerv[m]).calcMargDCmarker(m_EvidWeights.cols(fromCol,toCol) ); //calculate for marker
+			int fromCol = m*m_nAlleles;
+			int toCol = fromCol + 1; //only add one allele
+			mat margDCmarker = EFMmarkerv[m]->calcMargDCmarker(m_EvidWeights.cols(fromCol,toCol) ); //calculate for marker
 			resultVec[m] = margDCmarker; //insert matrix
 		}
 		
-		// Convert to Rcpp::List (must be single-threaded)
+		// Convert to Rcpp::List (must be single-threaded!)
 		Rcpp::List retList(m_NumMarkers);
 		for (int m = 0; m < m_NumMarkers; ++m) {
 			retList[m] = resultVec[m];
 		}
-
 		return retList;
-	}	
+	}
 	
-	//Obtain list with validMLE per marker
 	Rcpp::List calcValidMLE() {	
-		std::vector<mat> resultVec(m_NumMarkers);
-		#pragma omp parallel for //UPDATED	
-		for(int m=0; m<m_NumMarkers; m++) {
-			int fromCol = m_startIndMarker_nAllelesTot[m]; //note that this also includes potential stutters (tot)
-			int toCol = m_startIndMarker_nAllelesTot[m+1] - 1;
-			mat contrMatPerAlleleSub = m_contrMatPerAllele.cols(m_startIndMarker_nAlleles[m],m_startIndMarker_nAlleles[m+1] - 1); //make a copy of evidWeight
-			mat validMLEmarker = (EFMmarkerv[m]).calcValidMLEmarker(m_EvidWeights.cols(fromCol,toCol), contrMatPerAlleleSub, m_lookUpMat, m_modelValidParams, &(m_BWfromLong[fromCol]), &(m_FWfromLong[fromCol]) ); 
-			resultVec[m] = validMLEmarker; //insert matrix
-		}
-		
-		// Convert to Rcpp::List (must be single-threaded)
 		Rcpp::List retList(m_NumMarkers);
-		for (int m = 0; m < m_NumMarkers; ++m) {
-			retList[m] = resultVec[m];
-		}
-
+		//#pragma omp parallel for //Note the parallelization here since this cannot be done within the function
 		return retList;
-	}	
-		
+	}
+
+	
+
 	//The main prepare function (must be done before likelihood calculations!!)
 	//Here the allele-outcome matrices are prepared. Only depending on the number of contributors.
 	//A contribution lookup-matrix is created to link unstuttered (contrMat0) and stuttered relation (i.e., contrMat1 which is not needed since "getContributionIndices" function already gives index)
@@ -1491,169 +1266,59 @@ class EFMclass_SNP : public EFMbase {
 		m_NOC = NOC;
 		uvec out0 = { 0, 1, 2 }; //defined outcomes for key0		
 		int nOut0 = 3; //size of outcome (no stutter)
-		int nOut1; //size of outcome (with possible stutters)
-		int nCols; //number of columns used for additional stutters (1 + BW + FW)
-		umat out1; //nCols x nOutcome (transposed)
-		if(m_NumStutterModelsMAX==0) {
-			out1 = {{0,1,2}}; //defined outcomes for key1 (given per column)	
-		} else if(m_NumStutterModelsMAX==1) {
-			out1 = { {0,1,2,0,1,0},		   {0,0,0,1,1,2}}; //defined outcomes for key1 (given per row)			
-		} else { //(numStutterModels0==2) {
-			out1 = { {0,1,2,0,1,0,0,1,0,0},{0,0,0,1,1,2,0,0,0,1},{0,0,0,0,0,0,1,1,2,1} }; //defined outcomes for key1 (given per column)			
-		}
-		nOut1 = out1.n_cols; //obtain number of outcome
-		nCols = out1.n_rows; //obtain number of stutter outcome (notice that out1 is transposed)
-		//Note that: nCols==numStutterModels0
-		//Rcpp::Rcout << out1 << "\n";
-		//Rcpp::Rcout << nCols << "\n";
-		//Rcpp::Rcout << nOut1 << "\n";
 		
 		//Expaning outcome wrt number of contributors
 		m_NumCombOut0 = (int) pow(nOut0,NOC); //number of outcomes (no stutter effect)
-		m_NumCombOut1 = (int) pow(nOut1,NOC); //number of outcomes (with BW+FW stutter effects)			
-		m_contrMat0.zeros(m_NumCombOut0,NOC);  //contribution matrix
-		m_lookUpMat.zeros(m_NumCombOut1,nCols); //lookup matrix (used to connect non-stutter outcome and stuttered outcome)		
-		uvec contrMat0_key(m_NumCombOut0,fill::zeros);  //Key vector (no stutter)		
+		m_contrMat0.zeros(m_NumCombOut0,NOC);  //contribution matrix		
 		
+
 		//INIT BIG EvidWeight matrix (globally for all markers)
-		m_EvidWeights.zeros(m_NumCombOut1 , m_TotalNumAllelesPS); //Init Weight of evidence matrix (important with init different from zero)
+		int totalNumAlleles = 2*m_NumMarkers; //total number of alleles
+		m_EvidWeights.zeros(m_NumCombOut0 , totalNumAlleles); //Init Weight of evidence matrix (important with init different from zero)
+		//m_contrMatPerMarker.zeros(m_NumCombOut0,m_NumMarkers);  //int contribution matrix here (not instead of likelihood call)
 
 		//CONSTRUCTION OF lookUpMat (same for all markers).
 		//CONSTRUCT Key0: No STUTTER
 		int contrPower; //used to loop combinations
-		int combind; //combination index outcome
-		int base10;//used to indicate which 10-base letter (used to create key)
+		int combind; //combination index outcome		
 		for(int ind=0; ind < m_NumCombOut0; ind++) { //traverse all combinations	
-			base10 = 1; 
 			contrPower = 1;
 			for(int k=0; k<NOC; k++) {
 				combind =  (ind/contrPower) % nOut0; // get outcome index
 				uword contr = out0[combind]; //get contribution				
-				m_contrMat0(ind,k) = contr; //notice change of order (and index -1 to start from 0)
-				contrMat0_key[ind] += contr*base10; //notice the base here (add to number)
-				base10 *= 10; 
+				m_contrMat0(ind,k) = contr; //notice change of order (and index -1 to start from 0)				
 				contrPower *= nOut0; //update for combination traversion
 			}	
 		} //end for all combinations
 		//Rcpp::Rcout << m_contrMat0 << "\n";
 		//Rcpp::Rcout << contrMat0_key << "\n";	
-
-		//DEFINED lookUpMat BY CONSTRUCTING Key1(With STUTTER) on the go
-		//Must build up a key across all stutter types (nCols)
-		for(int ind=0; ind < m_NumCombOut1; ind++) { //traverse all combinations	
-			base10 = 1; 
-			contrPower = 1;
-			uvec keyVec(nCols,fill::zeros); //init key-vector as zero (numStutter models + 1)
-			//IDEA IS TO FILL keyVec UP (all 3 values for all outcomes), STEP 1
-			//AND MAP THE KEY TO contrMat_key index, STEP 2
-			for(int k=0; k<NOC; k++) {
-				combind =  (ind/contrPower) % nOut1; // get outcome index			
-				uvec contrs = out1.col(combind); //get specific column (contribution)
-				keyVec += contrs*base10; //notice the base here (add to number)
-				base10 *= 10; //update base afterwards
-				contrPower *= nOut1; //update for combination traversion
-			}			
-			//Rcpp::Rcout << keyVec.t() << "\n";
-					
-			//LAST: LOOK UP CORRESPONDING INDEX OF contrMat0_key
-			for(int j=0; j<nCols; j++) {
-				uvec indVec = find( contrMat0_key==keyVec[j]); //store index (starts from 0)
-				m_lookUpMat(ind,j) = indVec[0]; //store index 				
-			}		
-		} //end for all combinations
-		//Rcpp::Rcout << m_lookUpMat << "\n";
 		
 		//EXECUTES PRE-CALCULATIONS FOR EACH MARKER (this is data specific)
 		#pragma omp parallel for //NOTE IT IS PARALLELLING ON MARKER (TURNED OFF OTHERWISE)
 		for(int m=0; m<m_NumMarkers; m++) { 
 			//send marker specific 'number of stutter-model'
-			(EFMmarkerv[m]).prepareMarker(NOC, m_NumStutterModels[m],m_NumStutterModelsMAX); //Note: Also include max 
+			EFMmarkerv[m]->prepareMarker(NOC); //Note: Also include max 
 		}
 		//Rcpp::Rcout << m_EvidWeights << "\n";
 	}
 
+//NumMarkers, peaksLong, freqsLong, dropLong, nTypedLong, maTypedLong, pC, fst, ATreps, lambda, NOK, GindKnownLong, relGindLong, ibd
 	//Constructor:
-	EFMclass_SNP(vector<int>  NumStutterModels, int NumMarkers, vector<int> NumRepsMarkers, vector<int> NumAlleles, vector<int> startIndMarker_nAlleles, vector<int> startIndMarker_nAllelesReps, 
-		vector<double> peaksLong, vector<double> freqsLong, vector<double> dropLong, 
-		vector<double> nTypedLong, vector<double> maTypedLong, vector<double> basepairLong, 
-		vector<int> BWfromLong, vector<int> FWfromLong, vector<int> BWtoLong, vector<int> FWtoLong,
-		vector<int> NumPotStutters, vector<int> startIndMarker_nAllelesTot, vector<int> QalleleIndex, vector<double> pC, vector<double> fst, vector<double> ATreps, vector<double> lambda,
-		int NOK, vector<int> GindKnownLong,  vector<int> relGindLong, vector<double> ibdLong, vector<int> triAlleles) {
+	EFMclass_SNP(int NumMarkers, int nReps, const NumericVector& peaksLong, const NumericVector& freqsLong, const NumericVector& dropLong, 
+		const NumericVector& nTypedLong, const NumericVector& maTypedLong,
+		const NumericVector& pC, const NumericVector& fst, const NumericVector& ATreps, const NumericVector& lambda,
+		int NOK, const IntegerVector& GindKnownLong,  const IntegerVector& relGindLong, vector<double> ibd)
+		: m_PeaksLong(peaksLong), m_ATreps(ATreps)	{
 				
-		m_NumStutterModels = NumStutterModels;
-		m_NumMarkers = NumMarkers; 
-		m_NumAlleles = NumAlleles;
-		m_PeaksLong = peaksLong;
-		m_BWfromLong = BWfromLong;
-		m_FWfromLong = FWfromLong;
-	 	m_BWtoLong = BWtoLong;
-		m_startIndMarker_nAlleles = startIndMarker_nAlleles;
-		m_startIndMarker_nAllelesTot = startIndMarker_nAllelesTot;
-		m_startIndMarker_nAllelesReps = startIndMarker_nAllelesReps;
-		m_ATreps = ATreps;
-		m_NumRepsMarkers = NumRepsMarkers;
+		m_NumMarkers = NumMarkers; 		
+		m_nReps = nReps; //copy
 		
-		//PREPARE allele lookup
-		int startIndMarker_nReps = 0; //used to indicate the position of where a new marker starts across the number of replicates per marker vector:	
-		m_NumStutterModelsMAX = 0; //obtain upper stutter model (to take into account that some marker may not use stutter model)
-		m_TotalNumAllelesPS = 0; //Total number of alleles (both allele set and non-observed potential stutters) 
-		m_TotalNumAllelesWithReps = 0; //Total number of alleles (only allele set + replicates)
-		int TotalNumAlleles = 0; //Total number of alleles (only allele set). Use only locally here		
-		int counter=0; //allele counter (not counting potential stutter alleles)
-		for(int m=0; m<m_NumMarkers; m++) {	 //traverse each marker
-			for(int a=0; a < NumAlleles[m]; a++) {
-				m_lookupCumulativeAlleleIdx.push_back(counter++); //include counter for allele outcome (include Q-allele but not PotentialStutters)
-				m_lookupAlleleIdx.push_back(a); //simply include allele index
-			}
-			for(int a=0; a < NumPotStutters[m]; a++) {
-				m_lookupCumulativeAlleleIdx.push_back(-1); //insert -1 for PotentialStutters				
-				m_lookupAlleleIdx.push_back(-1); //insert -1 for PotentialStutters				
-			}
-			for(int a=0; a < (NumAlleles[m]+NumPotStutters[m]); a++)  m_lookupMarkerIdx.push_back( m ); //append marker index						
-			TotalNumAlleles += NumAlleles[m]; 
-			m_TotalNumAllelesPS += (NumAlleles[m]+NumPotStutters[m]);
-			m_TotalNumAllelesWithReps += (NumAlleles[m]*NumRepsMarkers[m]);
-			if( NumStutterModels[m] > m_NumStutterModelsMAX) m_NumStutterModelsMAX = NumStutterModels[m]; //set as highest observed
-			
-			m_startIndMarker_nReps.push_back(startIndMarker_nReps); //include to vector
-			startIndMarker_nReps+=NumRepsMarkers[m]; //increment with number of replicates
-		}
-		
-		//m_basepairLong(basepairLong);
-		m_basepairLong.set_size(TotalNumAlleles); //init
-		for(int a=0; a < TotalNumAlleles; a++)  m_basepairLong[a] = basepairLong[a]; //copy to vector (need other vector type)
-		
-		//structure information about tri-alleles: 
-		vector<umat> triAllelesPerMarker; //create vector structure to store triAlleles matrix per marker
-		umat triAllelesEmpty(0,2); //init empty object (in case of none)
-		umat triAlleles1row(1,2); //init empty object (in case of none)		
-		int nTriAlleles = triAlleles.size()/3; //obtain size of vector and adjust for number of elements	
-		int elemIdxCounter = 0; //Used to iterate over the elements
-		for(int m=0; m< NumMarkers; m++) {
-			umat triAlleleTmp = triAllelesEmpty; //set as empty by default if no data
-			for(int idx=elemIdxCounter; idx<nTriAlleles; idx++) { //traverse each row in new matrix				
-				int marker = triAlleles[3*idx]; //Obtain marker index
-				if(marker==m) { //Store object 
-					umat newRow = triAlleles1row; 
-					newRow(0,0) = triAlleles[3*idx+1];
-					newRow(0,1) = triAlleles[3*idx+2];					
-					triAlleleTmp = join_cols(triAlleleTmp,newRow); //append row
-					elemIdxCounter++; //remember to update this as well
-				} else if(marker>m) {
-					break; //stop loop if marker exceed
-				}
-			}
-			//Rcpp::Rcout << triAlleleTmp << "\n";
-			triAllelesPerMarker.push_back(triAlleleTmp); //insert to vector
-		}
-			
 		//Prepare EFMmarker object
-		for(int m=0; m< NumMarkers; m++) {
-			EFMmarker_SNP *marker = new EFMmarker_SNP(m, NumRepsMarkers[m], NumAlleles[m], startIndMarker_nAlleles[m],startIndMarker_nAllelesReps[m], peaksLong, freqsLong, dropLong, nTypedLong[m], maTypedLong, BWtoLong, FWtoLong, NumPotStutters[m], startIndMarker_nAllelesTot[m], QalleleIndex[m], pC[m], fst[m], &(ATreps[m_startIndMarker_nReps[m]]), lambda[m], NOK, GindKnownLong,  relGindLong[m], ibdLong, triAllelesPerMarker[m]); //prepare new marker
-			EFMmarkerv.push_back(*marker); //insert marker information to vector (push back gives correct marker order)			
-		}
-		
-		
+		EFMmarkerv.resize(m_NumMarkers);
+		#pragma omp parallel for
+		for(int m=0; m< NumMarkers; m++) {			
+			EFMmarkerv[m] = make_unique<EFMmarker_SNP>(m, nReps, peaksLong, freqsLong[m], dropLong, nTypedLong[m], maTypedLong[m], pC[m], fst[m], ATreps, lambda[m], NOK, GindKnownLong,  relGindLong[m], ibd); 
+		}		
 	}
 };
 
@@ -1672,26 +1337,23 @@ class ExposedClass {
 	    void setSnpMode(bool flag) { snpMode = flag; }
 
 		//exposed function to fill data structure
-		void filldata(vector<int> NumStutterModels, int NumMarkers, vector<int> NumRepsMarkers, vector<int> NumAlleles, 
-		    vector<int> startIndMarker_nAlleles, vector<int> startIndMarker_nAllelesReps, 
-			vector<double> peaksLong, vector<double> freqsLong, vector<double> dropLong, 
-			vector<double> nTypedLong, vector<double> maTypedLong, vector<double> basepairLong, 			
-			vector<int> BWfromLong, vector<int> FWfromLong, vector<int> BWtoLong, vector<int> FWtoLong,
-			vector<int> NumPotStutters, vector<int> startIndMarker_nAllelesTot, vector<int> QalleleIndex, 
-			vector<double> pC, vector<double> fst, vector<double> ATreps, vector<double> lambda, int NOK, vector<int> GindKnownLong, 
-			vector<int> relGindLong, vector<double> ibdLong, vector<int> triAlleles, int maxThreads) {
+		void filldata(vector<int> NumStutterModels, int NumMarkers, const IntegerVector& NumRepsMarkers, const IntegerVector& NumAlleles, 
+		    const IntegerVector& startIndMarker_nAlleles, const IntegerVector& startIndMarker_nAllelesReps, 
+			const NumericVector& peaksLong, const NumericVector& freqsLong, const NumericVector& dropLong, 
+			const NumericVector& nTypedLong, const NumericVector& maTypedLong, const NumericVector& basepairLong, 			
+			const IntegerVector& BWfromLong, const IntegerVector& FWfromLong, const IntegerVector& BWtoLong, const IntegerVector& FWtoLong,
+			const IntegerVector& NumPotStutters, const IntegerVector& startIndMarker_nAllelesTot, const IntegerVector& QalleleIndex, 
+			const NumericVector& pC, const NumericVector& fst, const NumericVector& ATreps, const NumericVector& lambda, 
+			int NOK, const IntegerVector& GindKnownLong,  const IntegerVector& relGindLong, vector<double> ibd, vector<int> triAlleles, int maxThreads) {
 				
 			m_maxThreads = maxThreads; //copy
 
 			if(	snpMode ) {
-				efmStorage = new EFMclass_SNP(NumStutterModels, NumMarkers, NumRepsMarkers, NumAlleles, startIndMarker_nAlleles, startIndMarker_nAllelesReps, peaksLong, freqsLong, dropLong, nTypedLong, maTypedLong, basepairLong, 
-					BWfromLong, FWfromLong, BWtoLong, FWtoLong, NumPotStutters, startIndMarker_nAllelesTot, QalleleIndex, pC, fst, ATreps, lambda, NOK, GindKnownLong, relGindLong, ibdLong, triAlleles);			
+				efmStorage = new EFMclass_SNP(NumMarkers,NumRepsMarkers[0], peaksLong, freqsLong, dropLong, nTypedLong, maTypedLong, pC, fst, ATreps, lambda, NOK, GindKnownLong, relGindLong, ibd);		
 			} else {
 				efmStorage = new EFMclass_MPS(NumStutterModels, NumMarkers, NumRepsMarkers, NumAlleles, startIndMarker_nAlleles, startIndMarker_nAllelesReps, peaksLong, freqsLong, dropLong, nTypedLong, maTypedLong, basepairLong, 
-					BWfromLong, FWfromLong, BWtoLong, FWtoLong, NumPotStutters, startIndMarker_nAllelesTot, QalleleIndex, pC, fst, ATreps, lambda, NOK, GindKnownLong, relGindLong, ibdLong, triAlleles);			
-			}	
-			
-			//efmStorage.push_back(*efm); //store EFMclass object			
+					BWfromLong, FWfromLong, BWtoLong, FWtoLong, NumPotStutters, startIndMarker_nAllelesTot, QalleleIndex, pC, fst, ATreps, lambda, NOK, GindKnownLong, relGindLong, ibd, triAlleles);			
+			}		
 		}
 		
 		//exposed function to create indexing: Drop-in weights already calculated (but still need pC)
@@ -1734,14 +1396,14 @@ class ExposedClass {
 		}
 
 		//exposed function to caclulate the likelihood func
-		double loglik(vector<double> theta) { 
+		double loglik(vector<double> theta) { //, bool storeContrMatrix = false) { 
 			#ifdef _OPENMP
 				int numThreads = thread::hardware_concurrency();
 				if(m_maxThreads>0) numThreads = min(numThreads,m_maxThreads); 
 				omp_set_num_threads(numThreads); //preparing CPU parallelization	
 			#endif
 			if(efmStorage) {
-				return efmStorage->calcLogLik(theta); //calculate and return likelihood function			
+				return efmStorage->calcLogLik(theta, false); //calculate and return likelihood function			
 			} else {
 				return NAN;
 			}
@@ -1769,7 +1431,7 @@ class ExposedClass {
 				return NAN;
 			}
 		}
-
+		
 		//exposed function to calculate model validation statistics (run loglik to set evidWeights first)
 		Rcpp::List calcValidMLE() { //resturn
 			#ifdef _OPENMP
@@ -1777,13 +1439,13 @@ class ExposedClass {
 				if(m_maxThreads>0) numThreads = min(numThreads,m_maxThreads); 
 				omp_set_num_threads(numThreads); //preparing CPU parallelization	
 			#endif
-			if(efmStorage) {
+			if(efmStorage && !snpMode) { //not implemented for SNP module
 				return efmStorage->calcValidMLE(); //calculate and return		
 			} else {
 				return NAN;
 			}
 		}
-		
+
 		//exposed function to remove storage
 		void close() {
 			if(efmStorage) {
@@ -1791,8 +1453,6 @@ class ExposedClass {
 				efmStorage = nullptr;
 			}
 		}
-		
-		
 };
 
 RCPP_MODULE(mod){ //mod is name of module (needed for loading exposed class)
@@ -1811,6 +1471,5 @@ RCPP_MODULE(mod){ //mod is name of module (needed for loading exposed class)
 		.method("logliki", &ExposedClass::loglikMarkers , "Obtain marker specific likelihood values") //Step 6	
 		.method("calcMargDC", &ExposedClass::calcMargDC, "Obtain marginal likelihood for all outcome") //Step 7 (DC)
 		.method("calcValidMLE", &ExposedClass::calcValidMLE, "Obtain model validation results") //Step 8 (Valid)
-		.method("close", &ExposedClass::close , "Free memory")
-		;
+		.method("close", &ExposedClass::close , "Free memory");
 }

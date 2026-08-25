@@ -501,7 +501,7 @@
   c = mlefit$prepareC #obtain C-preparation object
   
   #extract info from DC (deconvolution) object
-  if(is.null(DCobj)) DCobj <- deconvolve(mlefit,maxlist=1) #get top candidate profiles
+  if(is.null(DCobj)) DCobj <- deconvolve(mlefit) #get top candidate profiles
   if(is.null(DCobj)) return(NULL) #could not be done
   topGlist <- DCobj$toprankGi #get top genotype info
   

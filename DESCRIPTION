@@ -1,15 +1,15 @@
 Package: EFMmps
 Type: Package
 Title: Extending EFM for Interpreting DNA MPS Mixtures
-Version: 1.2.2
-Date: 2026-02-11
+Version: 1.3.2
+Date: 2026-05-13
 Author: Oyvind Bleka <oyvble@hotmail.com>
 Maintainer: Oyvind Bleka <oyvble@hotmail.com>
 Description: Extension of EFM where marker efficiency is considered
 NeedsCompilation: yes
 License: GPL-3 + file LICENSE
 Depends: R (>= 3.5.0)
-Imports: stats, MASS, numDeriv, torch, Rcpp (>= 1.0.9)
+Imports: stats, MASS, numDeriv, Rcpp (>= 1.0.9)
 LinkingTo: Rcpp, RcppArmadillo
-Suggests: plotly
+Suggests: plotly, torch
 RoxygenNote: 7.3.3

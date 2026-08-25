@@ -12,21 +12,23 @@
 #' @param seed set seed for reproducibility
 #' @param seed set seed for reproducibility
 #' @param MAEshrink Shrinkage value to the empirical method
+#' @param sumY Sum reads per marker (can be given optionally)
 #' @return Estimated MAE (based on MAP or posterior mean based on MC)
 #' @export 
 
 
-
-
 #showPlot=T;useEmpirical=TRUE
 #useMAP=T; verbose=T;options = list(num_samples=1e4,maxIter=1000,stepBatch=50, stopTol=0.01) ;seed=NULL
-estimateMAE = function(samples, kit=NULL, useEmpirical=FALSE,imputeDropout=NULL,omega_max=0.5 ,
+estimateMAE = function(samples=NULL, kit=NULL, useEmpirical=TRUE,imputeDropout=NULL,omega_max=0.5 ,
                        options = list(num_samples=1e4,maxIter=1000,stepBatch=50, stopTol=0.001),
-                       verbose=FALSE, seed=NULL, MAEshrink=0) {
+                       verbose=FALSE, seed=NULL, MAEshrink=0, sumY=NULL) {
   if(!is.null(seed)) set.seed(seed)
   
   #obtain vector for all data
-  sumY = .estimateMAE_helper(samples,kit) #call other function first
+  if(is.null(sumY)) {
+    if(is.null(samples)) stop("samples argument must be provided.")
+    sumY = .estimateMAE_helper(samples,kit) #call other function first
+  }
   if(is.null(imputeDropout)) {
     sumY[sumY==0] = min(sumY[sumY>0])/2 #set as the smallest observed/2
   } else {
@@ -64,19 +66,19 @@ estimateMAE = function(samples, kit=NULL, useEmpirical=FALSE,imputeDropout=NULL,
   
   #  num_samples=1e4
   # Initialize variational parameters (requires_grad = TRUE for optimization)
-  mu <- torch_zeros(nMarkers, requires_grad = TRUE)
+  mu <- torch::torch_zeros(nMarkers, requires_grad = TRUE)
   #mu = torch_tensor(MAEmarker,requires_grad = TRUE)
-  log_sigma <- torch_zeros(nMarkers, requires_grad = TRUE)
+  log_sigma <- torch::torch_zeros(nMarkers, requires_grad = TRUE)
   
   # Initialize model parameters
-  w <- torch_tensor(0.0, requires_grad = TRUE)  # Unbounded parameter for omega
-  log_tau <- torch_tensor(0.0, requires_grad = TRUE)    # log(tau) for positivity
+  w <- torch::torch_tensor(0.0, requires_grad = TRUE)  # Unbounded parameter for omega
+  log_tau <- torch::torch_tensor(0.0, requires_grad = TRUE)    # log(tau) for positivity
   
   # Define optimizer (all parameters together)
-  optim <- optim_adam(params = list(mu, log_sigma, w, log_tau), lr = 0.01)
+  optim <- torch::optim_adam(params = list(mu, log_sigma, w, log_tau), lr = 0.01)
   
   # Placeholder for actual log-likelihood function: log p(data | theta, A)
-  torch_logPIconst = torch_log(2 * pi) #used several places
+  torch_logPIconst = torch::torch_log(2 * pi) #used several places
   
   # Training loop
   A_map_prev = mu
@@ -84,13 +86,13 @@ estimateMAE = function(samples, kit=NULL, useEmpirical=FALSE,imputeDropout=NULL,
 #  step=1
     optim$zero_grad()
     
-    sigma <- torch_exp(log_sigma)
-    tau <- torch_exp(log_tau)
-    omega <- omega_max * torch_sigmoid(w)  # ω in (0, ω_max)
+    sigma <- torch::torch_exp(log_sigma)
+    tau <- torch::torch_exp(log_tau)
+    omega <- omega_max * torch::torch_sigmoid(w)  # ω in (0, ω_max)
     scale <- mu0_torch * omega^2
     
     #Perform sampling first: REPARAMETERIZING OF MAE (RESTRICTION TRICK)
-    epsilon <- torch_randn(c(num_samples, nMarkers))
+    epsilon <- torch::torch_randn(c(num_samples, nMarkers))
     Z <- mu$unsqueeze(1) + sigma$unsqueeze(1) * epsilon
     Zc <- Z - torch_mean(Z, dim = 2, keepdim = TRUE)  # subtract mean across markers
     A  <- torch_exp(Zc) #gives geometric mean = 1 (consistent with prior)
@@ -101,13 +103,13 @@ estimateMAE = function(samples, kit=NULL, useEmpirical=FALSE,imputeDropout=NULL,
     shape <- A * 2 / (omega^2)
     log_p_data <- (shape - 1) * logy_torch - y_torch / scale -
       torch_lgamma(shape) - shape * torch_log(scale)
-    log_p_data_sum <- torch_sum(log_p_data, dim = 2)  # dim=[num_samples]
+    log_p_data_sum <- torch::torch_sum(log_p_data, dim = 2)  # dim=[num_samples]
     
     #II) PRIOR log p(Z | 0, tau): (PRIOR FOR MAE)
-    log_pZ <- -0.5 * torch_sum( torch_logPIconst + torch_log(tau) + (Z^2) / tau, dim = 2 )  # dim=[num_samples]
+    log_pZ <- -0.5 * torch::torch_sum( torch_logPIconst + torch_log(tau) + (Z^2) / tau, dim = 2 )  # dim=[num_samples]
     
     #III) Posterior log q(Z | mu, sigma): APPROXIMATION OF POSTERIOR OF MAE (mean-field)
-    log_qZ <- -0.5 * torch_sum( torch_logPIconst + 2 * log_sigma$unsqueeze(1) + 
+    log_qZ <- -0.5 * torch::torch_sum( torch_logPIconst + 2 * log_sigma$unsqueeze(1) + 
                                   ((Z - mu$unsqueeze(1))^2) / sigma$unsqueeze(1)^2, dim = 2)  # dim=[num_samples]
     
     #IV) Prior on w (Normal(0, 1)): PRIOR OF w (not same as omega)

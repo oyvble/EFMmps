@@ -24,7 +24,7 @@ prepareC(
   normalize,
   adjFragQallele,
   dynThresh = 0,
-  SNPmodule = FALSE
+  useDynMax = TRUE
 )
 }
 \arguments{
@@ -66,7 +66,7 @@ prepareC(
 
 \item{dynThresh}{Possible to specify a dynamic threshold (also called fractional)}
 
-\item{SNPmodule}{Whether SNP module should be applied (dynThresh differs)}
+\item{useDynMax}{Whether maximum is used for Dynamic threshold}
 }
 \value{
 ret A list of data input to call the C++ code with

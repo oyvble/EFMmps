@@ -145,26 +145,26 @@ estimateMAE2 = function(NOC,samples, popFreq=NULL, kit=NULL, DEG = FALSE, BWS = 
   maxIter = options$maxIter
   stepBatch = options$stepBatch
   stopTol = options$stopTol
-  mu0_torch = torch_tensor(mu0)
+  mu0_torch = torch::torch_tensor(mu0)
   #omega_range_torch = torch_tensor(omega_max - omega_min) #not used anymore
-  omega_max_torch = torch_tensor(omega_max)
-  y_torch = torch_tensor(YvecUse)
-  logy_torch =torch_log(y_torch)
-  c_torch = torch_tensor(EvecUse) #this is contribution expectation
-  mapVec_torch <- torch_tensor(mapVec , dtype = torch_long())  # subtract 1 for 0-based indexing
+  omega_max_torch = torch::torch_tensor(omega_max)
+  y_torch = torch::torch_tensor(YvecUse)
+  logy_torch = torch::torch_log(y_torch)
+  c_torch = torch::torch_tensor(EvecUse) #this is contribution expectation
+  mapVec_torch <- torch::torch_tensor(mapVec , dtype = torch_long())  # subtract 1 for 0-based indexing
   
   #  num_samples=1e4
   # Initialize variational parameters (requires_grad = TRUE for optimization)
-  mu <- torch_zeros(nMarkers, requires_grad = TRUE)
+  mu <- torch::torch_zeros(nMarkers, requires_grad = TRUE)
   #mu = torch_tensor(log(MAE_naive[locNames]),requires_grad = TRUE)
-  log_sigma <- torch_zeros(nMarkers, requires_grad = TRUE)
+  log_sigma <- torch::torch_zeros(nMarkers, requires_grad = TRUE)
   
   # Initialize model parameters
-  w <- torch_tensor(0.0, requires_grad = TRUE)  # Unbounded parameter for omega
-  log_tau <- torch_tensor(0.0, requires_grad = TRUE)    # log(tau) for positivity
+  w <- torch::torch_tensor(0.0, requires_grad = TRUE)  # Unbounded parameter for omega
+  log_tau <- torch::torch_tensor(0.0, requires_grad = TRUE)    # log(tau) for positivity
   
   # Define optimizer (all parameters together)
-  optim <- optim_adam(params = list(mu, log_sigma, w, log_tau), lr = 0.01)
+  optim <- torch::optim_adam(params = list(mu, log_sigma, w, log_tau), lr = 0.01)
   
   # Placeholder for actual log-likelihood function: log p(data | theta, A)
   torch_logPIconst = torch_log(2 * pi) #used several places
@@ -175,17 +175,17 @@ estimateMAE2 = function(NOC,samples, popFreq=NULL, kit=NULL, DEG = FALSE, BWS = 
   #  step=1
     optim$zero_grad()
     
-    sigma <- torch_exp(log_sigma)
-    tau <- torch_exp(log_tau)
+    sigma <- torch::torch_exp(log_sigma)
+    tau <- torch::torch_exp(log_tau)
     omega <- omega_max_torch * torch_sigmoid(w)  # ω in (0, ω_max)
     scale <- mu0_torch * omega^2
     
     #Perform sampling first: REPARAMETERIZING OF MAE (RESTRICTION TRICK)
-    epsilon <- torch_randn(c(num_samples, nMarkers))
+    epsilon <- torch::torch_randn(c(num_samples, nMarkers))
     Z <- mu$unsqueeze(1) + sigma$unsqueeze(1) * epsilon
     
-    Zc <- Z - torch_mean(Z, dim = 2, keepdim = TRUE)  # subtract mean across markers
-    A  <- torch_exp(Zc) #gives geometric mean = 1 (consistent with prior)
+    Zc <- Z - torch::torch_mean(Z, dim = 2, keepdim = TRUE)  # subtract mean across markers
+    A  <- torch::torch_exp(Zc) #gives geometric mean = 1 (consistent with prior)
     #expZ <- torch_exp(Z) #aritmetic mean code
     #A <- expZ / torch_mean(expZ, dim = 2, keepdim = TRUE)  #aritmetic mean code
     
@@ -194,20 +194,20 @@ estimateMAE2 = function(NOC,samples, popFreq=NULL, kit=NULL, DEG = FALSE, BWS = 
     shape <- A_expanded * c_torch  / (omega^2) #obtain shape for model (vary with allele and sample)
     log_p_data <- (shape - 1) * logy_torch - y_torch / scale - torch_lgamma(shape) - shape * torch_log(scale)
     
-    log_p_data_sum <- torch_sum(log_p_data, dim = 2)  # dim=[num_samples]
+    log_p_data_sum <- torch::torch_sum(log_p_data, dim = 2)  # dim=[num_samples]
     
     #II) PRIOR log p(Z | 0, tau): (PRIOR FOR MAE)
-    log_pZ <- -0.5 * torch_sum( torch_logPIconst + torch_log(tau) + (Z^2) / tau, dim = 2 )  # dim=[num_samples]
+    log_pZ <- -0.5 * torch::torch_sum( torch_logPIconst + torch_log(tau) + (Z^2) / tau, dim = 2 )  # dim=[num_samples]
     
     #III) Posterior log q(Z | mu, sigma): APPROXIMATION OF POSTERIOR OF MAE (mean-field)
-    log_qZ <- -0.5 * torch_sum( torch_logPIconst + 2 * log_sigma$unsqueeze(1) + 
+    log_qZ <- -0.5 * torch::torch_sum( torch_logPIconst + 2 * log_sigma$unsqueeze(1) + 
                                   ((Z - mu$unsqueeze(1))^2) / sigma$unsqueeze(1)^2, dim = 2)  # dim=[num_samples]
     
     #IV) Prior on w (Normal(0, 1)): PRIOR OF w (not same as omega)
     log_p_w <- -0.5 * (w^2 + torch_logPIconst) #dim=1 (constant)
     
     elbo_samples <- log_p_data_sum + log_pZ - log_qZ  # [S]
-    elbo <- torch_mean(elbo_samples) + log_p_w
+    elbo <- torch::torch_mean(elbo_samples) + log_p_w
     
     loss <- -elbo  # Maximize ELBO = minimize -ELBO
     loss$backward()
@@ -215,8 +215,8 @@ estimateMAE2 = function(NOC,samples, popFreq=NULL, kit=NULL, DEG = FALSE, BWS = 
     
     #MAP estimates:
     A_map <- {
-      Zc <- mu - torch_mean(mu)  # subtract mean across markers
-      torch_exp(Zc) #gives geometric mean = 1 (consistent with prior)
+      Zc <- mu - torch::torch_mean(mu)  # subtract mean across markers
+      torch::torch_exp(Zc) #gives geometric mean = 1 (consistent with prior)
       #exp_mu <- torch_exp(mu)
       #exp_mu / torch_mean(exp_mu)
     }

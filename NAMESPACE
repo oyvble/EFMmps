@@ -12,7 +12,5 @@
              "packageVersion", "read.delim", "read.table",
              "setTxtProgressBar", "tail", "txtProgressBar",
              "write.table")
-importFrom("torch", "torch_exp","torch_lgamma","torch_log","torch_long","torch_mean",
-			"torch_randn","torch_sigmoid","torch_sum","torch_tensor","torch_zeros","optim_adam")
 useDynLib(EFMmps)
 exportPattern("^[[:alpha:]]+")
