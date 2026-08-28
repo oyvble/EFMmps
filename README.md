@@ -29,7 +29,7 @@ remotes::install_github("oyvble/EFMmps")
 #### Step 1: Import data and set settings
 
 ``` r
-library(EFMps) #load package
+library(EFMmps) #load package
 examples = paste(path.package("EFMmps"),"examples",sep=.Platform$file.sep)
 popfn = paste(examples,paste0("SNP_freq.csv"),sep=.Platform$file.sep)
 evidfn = paste(examples,paste0("SNP_evids.csv"),sep=.Platform$file.sep)
